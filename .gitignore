@@ -1,0 +1,6 @@
+.DS_Store
+Thumbs.db
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
