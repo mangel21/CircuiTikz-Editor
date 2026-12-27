@@ -308,8 +308,14 @@ textarea.input { height: auto; padding: 6px 8px; resize: vertical; min-height: 5
 .code { flex: 1; min-height: 0; margin: 0; padding: 8px 0 14px; overflow: auto; background: var(--bg); border-top: 1px solid var(--line); font: 400 12px/1.6 var(--font-mono); color: var(--fg-2); user-select: text; }
 .code:focus-visible { outline-offset: -1px; }
 .code code { display: block; width: max-content; min-width: 100%; counter-reset: line; }
-.code code > div { padding: 0 20px 0 0; white-space: pre; }
-.code code > div::before { counter-increment: line; content: counter(line); display: inline-block; width: 40px; margin-right: 14px; text-align: right; color: var(--line-3); user-select: none; }
+.code code > div { padding: 0 20px 0 0; white-space: pre; transition: background-color var(--fast), box-shadow var(--fast); }
+.code code > div::before { counter-increment: line; content: counter(line); display: inline-block; width: 40px; margin-right: 14px; text-align: right; color: var(--line-3); user-select: none; transition: color var(--fast); }
+.code code > div[data-el] { cursor: pointer; }
+.code code > div[data-el]:hover, .code code > div[data-hovered] { background: var(--raise); box-shadow: inset 2px 0 0 var(--ok); }
+.code code > div[data-el]:hover::before, .code code > div[data-hovered]::before { color: var(--ok); }
+.code code > div[data-selected] { background: color-mix(in srgb, var(--ok) 12%, var(--raise)); box-shadow: inset 2px 0 0 var(--ok); }
+.code code > div[data-selected]::before { color: var(--ok); }
+.code code > div[data-selected]:hover, .code code > div[data-selected][data-hovered] { background: color-mix(in srgb, var(--ok) 18%, var(--raise)); }
 .tk-command { color: var(--fg); }
 .tk-math { color: var(--fg); font-style: normal; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .tk-bracket { color: var(--fg-3); }

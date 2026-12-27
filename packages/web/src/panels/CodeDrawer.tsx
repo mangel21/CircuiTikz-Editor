@@ -1,21 +1,31 @@
-import { exportToLatex } from "@circuitikz-editor/core";
+import { exportToLatexWithMap, getElementBounds } from "@circuitikz-editor/core";
 import { Check, ChevronDown, ChevronUp, Copy, Download } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { live, setCodeHover, setCodeLinked, triggerCodeFocus } from "../canvas/live";
 import { Segmented } from "../components/controls";
 import { useT } from "../i18n";
 import { useSettledDoc } from "../lib/hooks";
 import { highlightLine } from "../lib/latexHighlight";
 import { copyLatex, importLatex, saveTex, type ImportOutcome } from "../store/actions";
+import { centerOn, ensureVisible } from "../store/camera";
 import { useStore } from "../store/createStore";
+import { editor, select, setTool } from "../store/editor";
 import { prefs } from "../store/prefs";
 
 export function CodeDrawer() {
   const t = useT();
   const { drawerOpen: open, drawerHeight, drawerTab: tab, standalone } = useStore(prefs, (p) => p);
   const doc = useSettledDoc();
-  const code = useMemo(() => exportToLatex(doc, { standalone }).trimEnd(), [doc, standalone]);
-  const lines = useMemo(() => code.split("\n"), [code]);
+  const exported = useMemo(() => exportToLatexWithMap(doc, { standalone }), [doc, standalone]);
+  const lines = useMemo(() => exported.latex.trimEnd().split("\n"), [exported.latex]);
   const showTab = (next: "export" | "import") => prefs.set({ drawerOpen: true, drawerTab: next });
+
+  useEffect(() => {
+    if (!open || tab !== "export") {
+      setCodeHover(null);
+      setCodeLinked(false);
+    }
+  }, [open, tab]);
 
   return (
     <section className="drawer" data-open={open || undefined} style={open ? { height: drawerHeight } : undefined} aria-label={t("code.title")}>
@@ -61,19 +71,132 @@ export function CodeDrawer() {
           {open ? <ChevronDown size={15} strokeWidth={1.6} /> : <ChevronUp size={15} strokeWidth={1.6} />}
         </button>
       </div>
-      {open && (tab === "export" ? <CodeView lines={lines} /> : <ImportView />)}
+      {open &&
+        (tab === "export" ? (
+          <CodeView
+            lines={lines}
+            lineToElementId={exported.lineToElementId}
+            elementIdToLine={exported.elementIdToLine}
+          />
+        ) : (
+          <ImportView />
+        ))}
     </section>
   );
 }
 
-const CodeView = memo(function CodeView({ lines }: { lines: string[] }) {
+const CodeView = memo(function CodeView({
+  lines,
+  lineToElementId,
+  elementIdToLine,
+}: {
+  lines: string[];
+  lineToElementId: Record<number, string>;
+  elementIdToLine: Record<string, number>;
+}) {
   const t = useT();
+  const selectedIds = useStore(editor, (s) => s.selectedIds);
+  const codeHoverId = useStore(live, (s) => s.codeHoverId);
+  const codeRef = useRef<HTMLPreElement>(null);
+  const fromCodeRef = useRef(false);
+  const prevSelectedRef = useRef<ReadonlySet<string> | null>(null);
+
+  useEffect(() => () => {
+    setCodeHover(null);
+    setCodeLinked(false);
+  }, []);
+
+  useEffect(() => {
+    if (selectedIds === prevSelectedRef.current) return;
+    prevSelectedRef.current = selectedIds;
+    if (fromCodeRef.current) {
+      fromCodeRef.current = false;
+      if (!selectedIds.size) setCodeLinked(false);
+      return;
+    }
+    setCodeLinked(false);
+    if (!selectedIds.size || !codeRef.current) return;
+    let firstLine: number | undefined;
+    for (const id of selectedIds) {
+      const idx = elementIdToLine[id];
+      if (idx !== undefined && (firstLine === undefined || idx < firstLine)) firstLine = idx;
+    }
+    if (firstLine === undefined) return;
+    const row = codeRef.current.querySelector<HTMLElement>(`code > div[data-line="${firstLine}"]`);
+    if (!row) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    row.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+  }, [selectedIds, elementIdToLine]);
+
+  const onLineClick = (elId: string, e: MouseEvent) => {
+    const multi = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (!multi && window.getSelection()?.toString()) return;
+    const state = editor.get();
+    const el = state.doc.elements.find((item) => item.id === elId);
+    if (!el) return;
+
+    const alreadySole = !multi && state.selectedIds.size === 1 && state.selectedIds.has(elId);
+    if (state.tool !== "select" && state.tool !== "pan") setTool("select");
+
+    if (multi) {
+      const next = new Set(state.selectedIds);
+      if (next.has(elId)) next.delete(elId);
+      else next.add(elId);
+      fromCodeRef.current = true;
+      select(next);
+      setCodeLinked(next.size > 0);
+      if (!next.has(elId)) return;
+    } else {
+      if (!alreadySole) {
+        fromCodeRef.current = true;
+        select([elId]);
+      }
+      setCodeLinked(true);
+    }
+
+    triggerCodeFocus(elId);
+    const bounds = getElementBounds(state.doc, el);
+    if (alreadySole) {
+      centerOn({ x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 });
+    } else {
+      ensureVisible(bounds);
+    }
+  };
+
   return (
-    <pre className="code" tabIndex={0} aria-label={t("code.title")}>
+    <pre
+      ref={codeRef}
+      className="code"
+      tabIndex={0}
+      aria-label={t("code.title")}
+      onMouseLeave={() => setCodeHover(null)}
+    >
       <code>
-        {lines.map((line, i) => (
-          <div key={i}>{highlightLine(line)}</div>
-        ))}
+        {lines.map((line, i) => {
+          const elId = lineToElementId[i];
+          if (!elId) return <div key={i} data-line={i}>{highlightLine(line)}</div>;
+          const isSelected = selectedIds.has(elId);
+          const isHovered = codeHoverId === elId;
+          return (
+            <div
+              key={i}
+              data-line={i}
+              data-el={elId}
+              data-selected={isSelected || undefined}
+              data-hovered={isHovered || undefined}
+              onMouseDown={(e) => {
+                if (e.shiftKey || e.ctrlKey || e.metaKey) e.preventDefault();
+              }}
+              onMouseEnter={() => setCodeHover(elId)}
+              onMouseLeave={() => {
+                if (live.get().codeHoverId === elId) setCodeHover(null);
+              }}
+              onClick={(e) => onLineClick(elId, e)}
+            >
+              {highlightLine(line)}
+            </div>
+          );
+        })}
       </code>
     </pre>
   );

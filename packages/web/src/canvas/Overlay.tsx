@@ -9,9 +9,10 @@ import {
   type SchematicDocument,
   type SchematicElement,
 } from "@circuitikz-editor/core";
+import { useT } from "../i18n";
 import { curveGeometry } from "../lib/arrows";
 import { PX_PER_CM } from "../lib/units";
-import { camera, toScreen, type Camera } from "../store/camera";
+import { camera, toScreen, viewport, type Camera } from "../store/camera";
 import { useStore } from "../store/createStore";
 import { editor } from "../store/editor";
 import { bipoleFrame } from "./labelLayout";
@@ -32,13 +33,26 @@ export function Overlay() {
       .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
       .join(" ");
   const host = s.hostWire ? doc.elements.find((e) => e.id === s.hostWire) : undefined;
+  const pinned = s.codeLinked && !editing && !s.dragging ? picked : [];
+  const pinnedIds = pinned.length ? new Set(pinned.map((e) => e.id)) : null;
+  const codeHover =
+    s.codeHoverId && !pinnedIds?.has(s.codeHoverId)
+      ? doc.elements.find((e) => e.id === s.codeHoverId)
+      : undefined;
+  const codeFocus = s.codeFocus ? doc.elements.find((e) => e.id === s.codeFocus!.id) : undefined;
   const mark = s.marquee && { a: toScreen(s.marquee.a, cam), b: toScreen(s.marquee.b, cam) };
 
   return (
     <g className="overlay">
-      {!editing && picked.map((el) => (
-        <Outline key={el.id} el={el} doc={doc} cam={cam} />
+      {!editing &&
+        picked.map((el) =>
+          pinnedIds?.has(el.id) ? null : <Outline key={el.id} el={el} doc={doc} cam={cam} />,
+        )}
+      {pinned.map((el) => (
+        <CodeHighlight key={`cp-${el.id}`} el={el} doc={doc} cam={cam} mode="pin" />
       ))}
+      {codeHover && <CodeHighlight el={codeHover} doc={doc} cam={cam} mode="hover" />}
+      {codeFocus && <CodeHighlight key={`cf-${s.codeFocus!.seq}`} el={codeFocus} doc={doc} cam={cam} mode="focus" />}
       {host?.kind === "wire" && <polyline className="ov-host" points={line(resolveWireVertices(doc, host))} />}
 
       {s.guides.map((g) => {
@@ -159,6 +173,100 @@ function Outline({ el, doc, cam }: { el: SchematicElement; doc: SchematicDocumen
   return <polygon className="ov-box" points={pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")} />;
 }
 
+function padQuad(pts: readonly Point[], pad: number): Point[] {
+  if (pts.length !== 4) return [...pts];
+  const [p0, p1, p2, p3] = pts as [Point, Point, Point, Point];
+  const ux = p1.x - p0.x;
+  const uy = p1.y - p0.y;
+  const uLen = Math.hypot(ux, uy);
+  const vx = p3.x - p0.x;
+  const vy = p3.y - p0.y;
+  const vLen = Math.hypot(vx, vy);
+  if (uLen < 1e-4 || vLen < 1e-4) {
+    const xs = pts.map((p) => p.x);
+    const ys = pts.map((p) => p.y);
+    const minX = Math.min(...xs) - pad;
+    const maxX = Math.max(...xs) + pad;
+    const minY = Math.min(...ys) - pad;
+    const maxY = Math.max(...ys) + pad;
+    return [
+      { x: minX, y: minY },
+      { x: maxX, y: minY },
+      { x: maxX, y: maxY },
+      { x: minX, y: maxY },
+    ];
+  }
+  const dx1 = (ux / uLen) * pad;
+  const dy1 = (uy / uLen) * pad;
+  const dx2 = (vx / vLen) * pad;
+  const dy2 = (vy / vLen) * pad;
+  return [
+    { x: p0.x - dx1 - dx2, y: p0.y - dy1 - dy2 },
+    { x: p1.x + dx1 - dx2, y: p1.y + dy1 - dy2 },
+    { x: p2.x + dx1 + dx2, y: p2.y + dy1 + dy2 },
+    { x: p3.x - dx1 + dx2, y: p3.y - dy1 + dy2 },
+  ];
+}
+
+function CodeHighlight({
+  el,
+  doc,
+  cam,
+  mode,
+}: {
+  el: SchematicElement;
+  doc: SchematicDocument;
+  cam: Camera;
+  mode: "hover" | "pin" | "focus";
+}) {
+  const pulse = mode === "focus";
+  const boxCls =
+    mode === "pin"
+      ? el.kind === "shape"
+        ? "ov-code-box ov-code-shape ov-code-pin"
+        : "ov-code-box ov-code-pin"
+      : el.kind === "shape"
+        ? "ov-code-box ov-code-shape"
+        : "ov-code-box";
+  if (el.kind === "wire") {
+    const pts = resolveWireVertices(doc, el).map((p) => toScreen(p, cam));
+    const str = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    return (
+      <g className={pulse ? "ov-code-pulse" : undefined}>
+        <polyline className="ov-code-line" points={str} />
+        <polyline className="ov-code-line-core" points={str} />
+      </g>
+    );
+  }
+  if (el.kind === "curve") {
+    const k = PX_PER_CM * cam.zoom;
+    const d = curveGeometry(el).hit;
+    const tr = `translate(${cam.panX} ${cam.panY}) scale(${k})`;
+    return (
+      <g className={pulse ? "ov-code-pulse" : undefined}>
+        <path className="ov-code-line" d={d} transform={tr} vectorEffect="non-scaling-stroke" />
+        <path className="ov-code-line-core" d={d} transform={tr} vectorEffect="non-scaling-stroke" />
+      </g>
+    );
+  }
+  if (el.kind === "junction") {
+    const p = toScreen(el, cam);
+    return (
+      <g className={pulse ? "ov-code-pulse" : undefined}>
+        <circle className={boxCls} cx={p.x} cy={p.y} r={pulse ? 13 : 10} />
+      </g>
+    );
+  }
+  const base = boxCorners(doc, el).map((p) => toScreen(p, cam));
+  const padded = padQuad(base, el.kind === "shape" ? 4 : 6);
+  const str = padded.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  return (
+    <g className={pulse ? "ov-code-pulse" : undefined}>
+      <polygon className={boxCls} points={str} />
+    </g>
+  );
+}
+
 function Dot({ at, handle, shape = "square" }: { at: Point; handle: string; shape?: "square" | "round" }) {
   return (
     <g data-handle={handle} className={`handle handle-${shape}`}>
@@ -236,6 +344,79 @@ export function PinTag() {
   return (
     <div className="pin-tag" style={{ transform: `translate(${Math.round(p.x + 12)}px, ${Math.round(p.y - 28)}px)` }}>
       {pin.designator}.{pin.pin}
+    </div>
+  );
+}
+
+/** Floating identifier pill above the element highlighted from the LaTeX code panel. */
+export function CodeTag() {
+  const t = useT();
+  const cam = useStore(camera, (s) => s);
+  const vp = useStore(viewport, (s) => s);
+  const doc = useStore(editor, (s) => s.doc);
+  const selected = useStore(editor, (s) => s.selectedIds);
+  const editing = useStore(editor, (s) => s.editing);
+  const hoverId = useStore(live, (s) => s.codeHoverId);
+  const focusId = useStore(live, (s) => s.codeFocus?.id ?? null);
+  const linked = useStore(live, (s) => s.codeLinked && !s.dragging);
+  const pinnedId = linked && !editing && selected.size > 0 ? [...selected].at(-1) ?? null : null;
+  const id = hoverId ?? focusId ?? pinnedId;
+  if (!id || !vp.width || !vp.height) return null;
+  const el = doc.elements.find((e) => e.id === id);
+  if (!el) return null;
+
+  let text: string;
+  if (el.kind === "component") {
+    text = el.designator;
+  } else if (el.kind === "wire") {
+    const clean = el.label?.text?.replace(/\$/g, "").trim();
+    text = clean ? `${t("kind.wire")} · ${clean}` : t("kind.wire");
+  } else if (el.kind === "curve") {
+    text = t("kind.arrow");
+  } else if (el.kind === "shape") {
+    const fallback =
+      el.shape === "circle"
+        ? t("shape.circle")
+        : el.shape === "ellipse"
+          ? t("shape.ellipse")
+          : el.shape === "polygon"
+            ? t("shape.polygon")
+            : t("shape.box");
+    text = el.label?.replace(/\$/g, "").trim() || fallback;
+  } else if (el.kind === "text") {
+    text = t("kind.text");
+  } else {
+    text = t("kind.junction");
+  }
+
+  const b = getElementBounds(doc, el);
+  const tl = toScreen({ x: b.minX, y: b.maxY }, cam);
+  const br = toScreen({ x: b.maxX, y: b.minY }, cam);
+  const flipBelow = tl.y < 38;
+
+  let x: number;
+  let anchorX: string;
+  if (el.kind === "component" || el.kind === "text") {
+    x = Math.min(Math.max(tl.x - 6, 8), vp.width - 96);
+    anchorX = "0%";
+  } else if (el.kind === "shape") {
+    x = Math.min(Math.max(br.x + 4, 96), vp.width - 8);
+    anchorX = "-100%";
+  } else {
+    x = Math.min(Math.max((tl.x + br.x) / 2, 44), vp.width - 44);
+    anchorX = "-50%";
+  }
+  const padY = el.kind === "component" || el.kind === "text" ? 10 : el.kind === "shape" ? 8 : 11;
+  const y = flipBelow ? Math.min(br.y + padY, vp.height - 28) : Math.max(tl.y - padY, 28);
+
+  return (
+    <div
+      className="code-tag"
+      style={{
+        transform: `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(${anchorX}, ${flipBelow ? "0%" : "-100%"})`,
+      }}
+    >
+      {text}
     </div>
   );
 }

@@ -26,6 +26,12 @@ export interface LiveState {
   spaceHeld: boolean;
   dragging: "pan" | "move" | "other" | null;
   cursorHint: "resize" | null;
+  /** Element hovered in the LaTeX code drawer. */
+  codeHoverId: string | null;
+  /** True while the active selection was picked from the LaTeX code drawer. */
+  codeLinked: boolean;
+  /** Transient focus highlight triggered by clicking a line in the LaTeX code drawer. */
+  codeFocus: { id: string; seq: number } | null;
 }
 
 export const live = createStore<LiveState>({
@@ -42,4 +48,29 @@ export const live = createStore<LiveState>({
   spaceHeld: false,
   dragging: null,
   cursorHint: null,
+  codeHoverId: null,
+  codeLinked: false,
+  codeFocus: null,
 });
+
+let codeFocusSeq = 0;
+let codeFocusTimer = 0;
+
+export function setCodeHover(id: string | null): void {
+  if (live.get().codeHoverId === id) return;
+  live.set({ codeHoverId: id });
+}
+
+export function setCodeLinked(linked: boolean): void {
+  if (live.get().codeLinked === linked) return;
+  live.set({ codeLinked: linked });
+}
+
+export function triggerCodeFocus(id: string): void {
+  window.clearTimeout(codeFocusTimer);
+  const seq = ++codeFocusSeq;
+  live.set({ codeFocus: { id, seq } });
+  codeFocusTimer = window.setTimeout(() => {
+    if (live.get().codeFocus?.seq === seq) live.set({ codeFocus: null });
+  }, 950);
+}

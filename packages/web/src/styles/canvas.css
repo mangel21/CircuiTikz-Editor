@@ -47,6 +47,21 @@
 .overlay { pointer-events: none; }
 .ov-box { fill: none; stroke: var(--fg-3); stroke-width: 1; stroke-dasharray: 3 3; }
 .ov-line { fill: none; stroke: color-mix(in srgb, var(--fg) 18%, transparent); stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; }
+.ov-code-box { fill: color-mix(in srgb, var(--ok) 11%, transparent); stroke: var(--ok); stroke-width: 1.75; stroke-linejoin: round; }
+.ov-code-box.ov-code-pin { fill: color-mix(in srgb, var(--ok) 14%, transparent); stroke-width: 2; }
+.ov-code-box.ov-code-shape { fill: color-mix(in srgb, var(--ok) 4%, transparent); stroke-width: 2; }
+.ov-code-line { fill: none; stroke: color-mix(in srgb, var(--ok) 26%, transparent); stroke-width: 8; stroke-linejoin: round; stroke-linecap: round; }
+.ov-code-line-core { fill: none; stroke: var(--ok); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ov-code-pulse { animation: code-pulse 900ms var(--ease) both; }
+@keyframes code-pulse {
+  0% { opacity: 1; }
+  25% { opacity: 0.25; }
+  55% { opacity: 0.95; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ov-code-pulse { animation: none; }
+}
 .ov-host { fill: none; stroke: var(--ok); stroke-width: 2; }
 .ov-guide { stroke: var(--fg-3); stroke-width: 1; stroke-dasharray: 4 4; }
 .ov-wire { fill: none; stroke: var(--fg); stroke-width: 1.4; stroke-linejoin: round; }
@@ -62,7 +77,8 @@
 .handle-dot { fill: var(--canvas-bg); stroke: var(--fg); stroke-width: 1.4; transition: fill var(--fast); }
 .handle:hover .handle-dot { fill: var(--fg); }
 
-.pin-tag { position: absolute; top: 0; left: 0; z-index: 3; height: 18px; padding: 0 6px; display: grid; place-items: center; background: var(--panel); border: 1px solid var(--ok); border-radius: 9px; color: var(--ok); font: 400 11px/1 var(--font-mono); white-space: nowrap; pointer-events: none; }
+.pin-tag, .code-tag { position: absolute; top: 0; left: 0; z-index: 3; height: 18px; padding: 0 6px; display: grid; place-items: center; background: var(--panel); border: 1px solid var(--ok); border-radius: 9px; color: var(--ok); font: 400 11px/1 var(--font-mono); white-space: nowrap; pointer-events: none; }
+.code-tag { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 
 /* HUD */
 .hud { position: absolute; bottom: 10px; z-index: 4; display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 3px; background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r); }

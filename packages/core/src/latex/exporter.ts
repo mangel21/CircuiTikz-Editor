@@ -77,7 +77,22 @@ function pole(p: WireElement["startPole"]) {
   return p === "circ" ? "*" : p === "ocirc" ? "o" : "";
 }
 
+export interface LatexExportWithMapResult {
+  latex: string;
+  /** 0-indexed line index -> SchematicElement.id emitted on that line. */
+  lineToElementId: Record<number, string>;
+  /** SchematicElement.id -> 0-indexed line index emitted for that element. */
+  elementIdToLine: Record<string, number>;
+}
+
 export function exportToLatex(doc: SchematicDocument, options: LatexExportOptions = {}): string {
+  return exportToLatexWithMap(doc, options).latex;
+}
+
+export function exportToLatexWithMap(
+  doc: SchematicDocument,
+  options: LatexExportOptions = {},
+): LatexExportWithMapResult {
   const { standalone = false, includeComments = false, precision = 2, scale = doc.settings.scale } = options;
   const n = (v: number) => String(roundCoord(v, precision));
   const xy = (p: Point) => `(${n(p.x)},${n(p.y)})`;
@@ -104,9 +119,12 @@ export function exportToLatex(doc: SchematicDocument, options: LatexExportOption
     if (e.style && e.style !== "solid") o.push(e.style);
     return o;
   }
-  const lines: string[] = [];
+  const entries: Array<{ text: string; elementId?: string }> = [];
+  const pushLine = (text: string, elementId?: string) => {
+    entries.push(elementId ? { text, elementId } : { text });
+  };
   function section(s: string) {
-    if (includeComments) lines.push("% " + s);
+    if (includeComments) pushLine("% " + s);
   }
   const components = doc.elements.filter((e): e is ComponentElement => e.kind === "component");
   const names = new Map<string, string>();
@@ -159,14 +177,14 @@ export function exportToLatex(doc: SchematicDocument, options: LatexExportOption
         label(e.label) +
         "}";
     }
-    lines.push("\\draw" + opts(o) + " " + path + ";");
+    pushLine("\\draw" + opts(o) + " " + path + ";", e.id);
   }
 
   section("Components");
   for (const c of components) {
     const sym = getSymbol(c.symbolId);
     if (!sym) {
-      if (includeComments) lines.push("% Unknown symbol " + c.symbolId.replace(/\s+/g, " "));
+      if (includeComments) pushLine("% Unknown symbol " + c.symbolId.replace(/\s+/g, " "));
       continue;
     }
     const name = names.get(c.id)!;
@@ -210,7 +228,7 @@ export function exportToLatex(doc: SchematicDocument, options: LatexExportOption
       } else if (c.value) {
         node += caption(side, "{\\footnotesize " + label(c.value) + "}");
       }
-      lines.push(node + ";");
+      pushLine(node + ";", c.id);
     } else {
       const pins = getComponentPins(c, doc.settings.standard);
       const a = pins.find((p) => p.pin === "a")!,
@@ -244,7 +262,7 @@ export function exportToLatex(doc: SchematicDocument, options: LatexExportOption
         remember(a, l);
         remember(b, r);
       }
-      lines.push("\\draw" + opts(line(c)) + " " + xy(a) + " to" + opts(o) + " " + xy(b) + ";");
+      pushLine("\\draw" + opts(line(c)) + " " + xy(a) + " to" + opts(o) + " " + xy(b) + ";", c.id);
     }
   }
 
@@ -315,7 +333,7 @@ export function exportToLatex(doc: SchematicDocument, options: LatexExportOption
     }
     remember(pts[0]!, pole(w.startPole));
     remember(pts.at(-1)!, pole(w.endPole));
-    lines.push("\\draw" + opts(line(w)) + " " + path + wireLabel + ";");
+    pushLine("\\draw" + opts(line(w)) + " " + path + wireLabel + ";", w.id);
   }
   section("Junctions");
   for (const p of [...explicit, ...computeAutoJunctions(doc)]) {
@@ -325,8 +343,9 @@ export function exportToLatex(doc: SchematicDocument, options: LatexExportOption
     )
       continue;
     dots.push(p);
-    lines.push(
+    pushLine(
       "\\node[" + ("filled" in p && p.filled === false ? "ocirc" : "circ") + "] at " + xy(p) + " {};",
+      "id" in p && typeof p.id === "string" ? p.id : undefined,
     );
   }
 
@@ -340,7 +359,7 @@ export function exportToLatex(doc: SchematicDocument, options: LatexExportOption
       const text = e.label
         ? " node[pos=" + n(e.labelT ?? 0.5) + ", " + (e.labelPos ?? "above") + "] {" + label(e.label) + "}"
         : "";
-      lines.push("\\draw" + opts(o) + " " + xy(e.start) + segment + xy(e.end) + text + ";");
+      pushLine("\\draw" + opts(o) + " " + xy(e.start) + segment + xy(e.end) + text + ";", e.id);
     }
     if (e.kind === "text") {
       const o = ["align=" + (e.align ?? "center"), "font=\\" + fonts[e.fontSize ?? "md"], ...line(e)];
@@ -350,14 +369,17 @@ export function exportToLatex(doc: SchematicDocument, options: LatexExportOption
       else if (e.anchor === "bottom") o.push("anchor=south");
       if (e.framed) o.push("draw", "inner xsep=5pt", "inner ysep=3.5pt");
       if (e.rotation) o.push("rotate=" + n(e.rotation));
-      lines.push(
+      pushLine(
         "\\node" + opts(o) + " at " + xy(e) + " {" + e.text.split("\n").map(label).join("\\\\") + "};",
+        e.id,
       );
     }
   }
   const env: string[] = [doc.settings.standard];
   if (scale !== 1) env.push("scale=" + scale, "transform shape");
   const out: string[] = [];
+  const lineToElementId: Record<number, string> = {};
+  const elementIdToLine: Record<string, number> = {};
   if (standalone) {
     out.push(
       "\\documentclass[border=6pt]{standalone}",
@@ -369,7 +391,21 @@ export function exportToLatex(doc: SchematicDocument, options: LatexExportOption
   }
   out.push("\\begin{circuitikz}" + opts(env));
   for (const [name, hex] of colors) out.push("  \\definecolor{" + name + "}{HTML}{" + hex + "}");
-  out.push(...lines.map((s) => "  " + s), "\\end{circuitikz}");
+  for (const entry of entries) {
+    const idx = out.length;
+    out.push("  " + entry.text);
+    if (entry.elementId) {
+      lineToElementId[idx] = entry.elementId;
+      if (elementIdToLine[entry.elementId] === undefined) {
+        elementIdToLine[entry.elementId] = idx;
+      }
+    }
+  }
+  out.push("\\end{circuitikz}");
   if (standalone) out.push("\\end{document}");
-  return out.join("\n") + "\n";
+  return {
+    latex: out.join("\n") + "\n",
+    lineToElementId,
+    elementIdToLine,
+  };
 }

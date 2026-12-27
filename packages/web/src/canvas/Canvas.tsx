@@ -11,7 +11,7 @@ import { CanvasHud } from "./Hud";
 import { InlineEditor } from "./InlineEditor";
 import { Labels } from "./Labels";
 import { live } from "./live";
-import { DrawCursor, Overlay, PinTag } from "./Overlay";
+import { CodeTag, DrawCursor, Overlay, PinTag } from "./Overlay";
 import { ToolHud } from "./ToolHud";
 
 export function Canvas() {
@@ -53,6 +53,7 @@ export function Canvas() {
     <div ref={ref} className="canvas" data-mode={mode} role="application" aria-label={t("canvas.label")}>
       <Scene />
       <PinTag />
+      <CodeTag />
       <InlineEditor />
       <ToolHud />
       <EmptyHint />

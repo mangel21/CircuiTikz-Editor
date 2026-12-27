@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
   createEmptyDocument,
   exportToLatex,
+  exportToLatexWithMap,
   getTemplate,
   importFromLatex,
   renderSchematicToSvg,
@@ -159,6 +160,29 @@ describe("CircuiTikZ", () => {
     ])
       expect(s).toContain(text);
     expect(exportToLatex(d)).not.toContain("\\begin{document}");
+  });
+  it("maps every exported LaTeX line back to its source element id", () => {
+    const d = drawing();
+    for (const standalone of [false, true]) {
+      const res = exportToLatexWithMap(d, { standalone });
+      expect(res.latex).toBe(exportToLatex(d, { standalone }));
+      const lines = res.latex.trimEnd().split("\n");
+      for (const el of d.elements) {
+        const lineIdx = res.elementIdToLine[el.id];
+        expect(lineIdx, `element ${el.id} mapped (standalone=${standalone})`).toBeTypeOf("number");
+        expect(res.lineToElementId[lineIdx!]).toBe(el.id);
+        expect(lines[lineIdx!]).toMatch(/^\s+\\(?:draw|node)/);
+      }
+      expect(lines[res.elementIdToLine.u!]).toContain("(U1)");
+      expect(lines[res.elementIdToLine.r!]).toContain("n=R1");
+      expect(lines[res.elementIdToLine.w!]).toContain("(U1.+)");
+      expect(lines[res.elementIdToLine.s!]).toContain("rectangle");
+      expect(lines[res.elementIdToLine.text!]).toContain("R_1=5");
+      expect(lines[res.elementIdToLine.j!]).toContain("ocirc");
+      // Wrapper lines should not map to any element
+      expect(res.lineToElementId[0]).toBeUndefined();
+      expect(res.lineToElementId[lines.length - 1]).toBeUndefined();
+    }
   });
   it("round-trips components, annotations, polygon, color, junctions and bound vertices", () => {
     const r = importFromLatex(exportToLatex(drawing()));

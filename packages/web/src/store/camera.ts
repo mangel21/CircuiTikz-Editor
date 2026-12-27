@@ -134,3 +134,38 @@ export function centerOn(p: Point): void {
   const k = PX_PER_CM * zoom;
   animateTo({ zoom, panX: width / 2 - p.x * k, panY: height / 2 + p.y * k });
 }
+
+/** Pans smoothly so a world bounding box is visible inside the canvas, preserving zoom. */
+export function ensureVisible(b: BoundingBox, margin = 56): void {
+  const { width, height } = viewport.get();
+  if (!width || !height || !Number.isFinite(b.minX) || !Number.isFinite(b.maxX)) return;
+  const c = camera.get();
+  const k = PX_PER_CM * c.zoom;
+  const x0 = c.panX + b.minX * k;
+  const x1 = c.panX + b.maxX * k;
+  const y0 = c.panY - b.maxY * k;
+  const y1 = c.panY - b.minY * k;
+  const safeX = Math.min(margin, width * 0.2);
+  const safeY = Math.min(margin, height * 0.2);
+
+  let dx = 0;
+  if (x1 - x0 > width - safeX * 2 || x1 < 0 || x0 > width) {
+    dx = width / 2 - (x0 + x1) / 2;
+  } else if (x0 < safeX) {
+    dx = safeX - x0;
+  } else if (x1 > width - safeX) {
+    dx = width - safeX - x1;
+  }
+
+  let dy = 0;
+  if (y1 - y0 > height - safeY * 2 || y1 < 0 || y0 > height) {
+    dy = height / 2 - (y0 + y1) / 2;
+  } else if (y0 < safeY) {
+    dy = safeY - y0;
+  } else if (y1 > height - safeY) {
+    dy = height - safeY - y1;
+  }
+
+  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+  animateTo({ zoom: c.zoom, panX: c.panX + dx, panY: c.panY + dy }, 220);
+}
