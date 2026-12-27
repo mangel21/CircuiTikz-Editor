@@ -11,7 +11,7 @@ const tex = (source: string) =>
 /** Mirrors the exporter's rule for bare text: `R_1` or `10k` is math, "Bias network" or "Load" is prose. */
 function looksLikeMath(s: string): boolean {
   if (/[_^\\]/.test(s)) return true;
-  if (/^[A-Za-z]{2,}$/.test(s)) return false;
+  if (/^[A-Za-z]{2,}$/.test(s) || /^[A-Za-z]+(?:-[A-Za-z]{2,})+$/.test(s)) return false;
   return /^[\w.+\-=/()]+$/.test(s);
 }
 

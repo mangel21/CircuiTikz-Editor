@@ -1,6 +1,7 @@
 export * from "./types.js";
 export * from "./symbols/catalog.js";
 export * from "./geometry.js";
+export * from "./layout.js";
 export * from "./router.js";
 export * from "./latex/exporter.js";
 export * from "./latex/importer.js";

@@ -5,6 +5,7 @@ import {
   getElementBounds,
   getSymbol,
   getSymbolGraphic,
+  resolveNodeLabelSide,
   type ComponentElement,
   type CurveArrowElement,
   type Point,
@@ -125,20 +126,41 @@ export function componentLabels(comp: ComponentElement, standard: StandardStyle)
     return out;
   }
   if (!comp.label && !comp.value) return out;
-  const box = getElementBounds({ settings: { standard }, elements: [] } as unknown as SchematicDocument, comp);
+  const docStub = { settings: { standard }, elements: [] } as unknown as SchematicDocument;
+  const box = getElementBounds(docStub, comp);
   const cx = (box.minX + box.maxX) / 2;
   const cy = (box.minY + box.maxY) / 2;
-  const pos = comp.labelPos ?? "auto";
+  const pos = resolveNodeLabelSide(docStub, comp);
   const spots = {
-    auto: { at: { x: cx, y: box.maxY }, grow: { x: 0, y: 1 } },
     top: { at: { x: cx, y: box.maxY }, grow: { x: 0, y: 1 } },
     bottom: { at: { x: cx, y: box.minY }, grow: { x: 0, y: -1 } },
     left: { at: { x: box.minX, y: cy }, grow: { x: -1, y: 0 } },
     right: { at: { x: box.maxX, y: cy }, grow: { x: 1, y: 0 } },
     center: { at: { x: comp.x, y: comp.y }, grow: { x: 0, y: 0 } },
   } as const;
-  if (comp.label) out.push({ key: "label", field: "label", text: comp.label, ...spots[pos] });
-  if (comp.value) out.push({ key: "value", field: "value", text: comp.value, ...spots[pos === "bottom" ? "top" : "bottom"] });
+  const base = spots[pos];
+  if (comp.label && comp.value) {
+    const labelDy = pos === "top" ? 0.34 : pos === "bottom" ? 0 : 0.17;
+    const valueDy = pos === "top" ? 0 : pos === "bottom" ? -0.34 : -0.17;
+    out.push({
+      key: "label",
+      field: "label",
+      text: comp.label,
+      at: { x: base.at.x, y: base.at.y + labelDy },
+      grow: base.grow,
+    });
+    out.push({
+      key: "value",
+      field: "value",
+      text: comp.value,
+      at: { x: base.at.x, y: base.at.y + valueDy },
+      grow: base.grow,
+    });
+  } else if (comp.label) {
+    out.push({ key: "label", field: "label", text: comp.label, ...base });
+  } else if (comp.value) {
+    out.push({ key: "value", field: "value", text: comp.value, ...base });
+  }
   return out;
 }
 

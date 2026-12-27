@@ -240,11 +240,19 @@ export function importFromLatex(tex: string): LatexImportResult {
                 : co.includes("anchor=center")
                   ? "center"
                   : undefined;
+        const cleanVal = (s: string) =>
+          s.replace(/^\{?\\footnotesize\s+([\s\S]*?)\}?$/, "$1").trim();
         if (!mainLabel) {
-          mainLabel = ct;
+          const splitLines = ct.split("\\\\");
+          if (splitLines.length >= 2) {
+            mainLabel = splitLines[0]!.trim();
+            mainValue = cleanVal(splitLines.slice(1).join("\\\\"));
+          } else {
+            mainLabel = ct;
+          }
           if (cside) side = cside;
         } else if (!mainValue) {
-          mainValue = ct;
+          mainValue = cleanVal(ct);
         }
       }
       if (c.rest) warnings.push("Ignored trailing node tokens: " + c.rest.slice(0, 60));

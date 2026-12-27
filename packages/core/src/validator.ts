@@ -25,6 +25,7 @@ import {
   resolveWireVertices,
 } from "./geometry.js";
 import { getSymbol } from "./symbols/catalog.js";
+import { lintLayoutGeometry } from "./layout.js";
 
 const STANDARDS = new Set<StandardStyle>(["american", "european"]);
 const LINE_STYLES = new Set<LineStyle>(["solid", "dashed", "dotted"]);
@@ -447,5 +448,6 @@ export function validateSchematic(doc: SchematicDocument): Diagnostic[] {
       point: { x: p.x, y: p.y },
     });
   }
+  diagnostics.push(...lintLayoutGeometry(doc));
   return diagnostics;
 }

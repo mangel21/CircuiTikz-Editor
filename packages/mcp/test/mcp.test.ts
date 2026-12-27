@@ -321,6 +321,37 @@ describe("MCP Server & Live Bridge", () => {
     );
     expect(coinRes.alreadyConnected).toBe(true);
 
+    // frame_elements auto-wraps R1 & R2 with zero border-clipping warnings, and add_callout exits perpendicularly
+    const frameRes = parseJsonToolResult(
+      (await client.callTool({
+        name: "frame_elements",
+        arguments: { elementIds: ["R1", "R2"], label: "Divider Stage", labelPos: "top-left" },
+      })) as never,
+    );
+    expect(frameRes.shape.width).toBeGreaterThan(4);
+
+    const calloutRes = parseJsonToolResult(
+      (await client.callTool({
+        name: "add_callout",
+        arguments: {
+          text: "Series branch",
+          at: { x: -2.2, y: 0 },
+          target: { componentId: "R1" },
+          exitEdge: "right",
+          entryEdge: "left",
+          framed: true,
+        },
+      })) as never,
+    );
+    expect(calloutRes.text.anchor).toBe("right");
+    expect(calloutRes.curve.c1.y).toBeCloseTo(calloutRes.curve.start.y, 4);
+    expect(calloutRes.curve.c1.x).toBeGreaterThan(calloutRes.curve.start.x);
+
+    const cleanDiag = parseJsonToolResult(
+      (await client.callTool({ name: "validate_schematic", arguments: {} })) as never,
+    );
+    expect(cleanDiag.counts.warnings).toBe(0);
+
     await client.close();
   });
 });

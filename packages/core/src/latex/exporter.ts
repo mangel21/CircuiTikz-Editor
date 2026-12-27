@@ -17,6 +17,7 @@ import {
   roundCoord,
 } from "../geometry.js";
 import { getSymbol, getEffectiveStandard, getSymbolTikzToken } from "../symbols/catalog.js";
+import { resolveNodeLabelSide } from "../layout.js";
 
 const tips: Record<ArrowTip, string> = {
   none: "",
@@ -43,7 +44,7 @@ const namedColors = new Set(
 
 function looksLikeMath(s: string): boolean {
   if (/[_^\\]/.test(s)) return true;
-  if (/^[A-Za-z]{2,}$/.test(s)) return false;
+  if (/^[A-Za-z]{2,}$/.test(s) || /^[A-Za-z]+(?:-[A-Za-z]{2,})+$/.test(s)) return false;
   return /^[\w.+\-=/()]+$/.test(s);
 }
 
@@ -182,24 +183,33 @@ export function exportToLatex(doc: SchematicDocument, options: LatexExportOption
       if (c.scale && c.scale !== 1) o.push("scale=" + n(c.scale));
       o.push(...line(c));
       const box = getElementBounds(doc, c);
-      const caption = (side: string, raw: string) => {
-        const x = side === "left" ? box.minX : side === "right" ? box.maxX : c.x;
-        const y = side === "below" ? box.minY : side === "above" ? box.maxY : c.y;
-        const placement = side === "center" ? "anchor=center" : side;
+      const sideKey = resolveNodeLabelSide(doc, c);
+      const side = positions[sideKey];
+      const textAlign = side === "right" ? "left" : side === "left" ? "right" : "center";
+      const caption = (s: string, content: string, multiLine = false) => {
+        const x = s === "left" ? box.minX : s === "right" ? box.maxX : c.x;
+        const y = s === "below" ? box.minY : s === "above" ? box.maxY : c.y;
+        const placement = s === "center" ? "anchor=center" : s;
         return (
           " node[" +
           placement +
+          (multiLine ? ", align=" + textAlign : "") +
           (c.color ? ", text=" + color(c.color) : "") +
           "] at " +
           xy({ x, y }) +
           " {" +
-          label(raw) +
+          content +
           "}"
         );
       };
       let node = "\\node" + opts(o) + " (" + name + ") at " + xy(c) + " {" + (sym.nodeText ?? "") + "}";
-      if (c.label) node += caption(positions[c.labelPos ?? "auto"], c.label);
-      if (c.value) node += caption(c.labelPos === "bottom" ? "above" : "below", c.value);
+      if (c.label && c.value) {
+        node += caption(side, label(c.label) + "\\\\{\\footnotesize " + label(c.value) + "}", true);
+      } else if (c.label) {
+        node += caption(side, label(c.label));
+      } else if (c.value) {
+        node += caption(side, "{\\footnotesize " + label(c.value) + "}");
+      }
       lines.push(node + ";");
     } else {
       const pins = getComponentPins(c, doc.settings.standard);

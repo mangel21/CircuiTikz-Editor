@@ -3,6 +3,8 @@ import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
+  buildPerpendicularCallout,
+  computeFrameForElements,
   connectPinsInDocument,
   createEmptyDocument,
   exportToLatex,
@@ -10,6 +12,7 @@ import {
   getComponentPins,
   getDocumentBounds,
   getEffectiveStandard,
+  getElementVisualBounds,
   getSymbol,
   getSymbolGraphic,
   getTemplate,
@@ -24,6 +27,7 @@ import {
   SYMBOL_CATEGORIES,
   TEMPLATES,
   validateSchematic,
+  type BoxEdge,
   type ComponentElement,
   type CurveArrowElement,
   type PinRef,
@@ -694,7 +698,147 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
     },
   );
 
-  // 11. add_shape
+  // 10b. add_callout (bounding-box-aware perpendicular-exit callout arrow + optional text)
+  server.tool(
+    "add_callout",
+    "Create a crisp technical callout: places a positioned label (or uses an existing element via `fromElementId`) and draws a smooth curved arrow that exits STRICTLY PERPENDICULAR from the exact edge of the text box and arrives cleanly at an unobstructed body edge (or pin) of the target component, avoiding target labels.",
+    {
+      text: z.string().optional().describe("Callout text / LaTeX label to create (omit if using fromElementId)"),
+      at: PointSchema.optional().describe("Anchor position (x, y) in TikZ cm for the new callout text; its exiting edge locks mathematically to this coordinate in LaTeX, SVG, and Web"),
+      fromElementId: z.string().optional().describe("Existing text, component, or shape id/designator to start the arrow from instead of creating new text"),
+      target: z
+        .union([
+          z.object({
+            componentId: z.string().describe("Target element id or component designator, e.g. 'M1', 'RG', 'Resr'"),
+            pin: z.string().optional().describe("Optional specific pin id; omit to point cleanly at the component body"),
+          }),
+          PointSchema,
+        ])
+        .describe("Target component/element (or pin or coordinate) that the callout arrow points to"),
+      exitEdge: z.enum(["auto", "left", "right", "top", "bottom"]).optional().default("auto").describe("Which edge of the text box the arrow exits perpendicularly from"),
+      entryEdge: z.enum(["auto", "left", "right", "top", "bottom"]).optional().default("auto").describe("Which edge of the target body the arrow approaches perpendicularly"),
+      gap: z.number().min(0).max(1).optional().default(0.14).describe("Clean standoff gap in cm from text box and target body"),
+      curvature: z.number().min(0.2).max(1.0).optional().default(0.55).describe("Bezier handle tension (0.2 subtle, 0.55 smooth quarter-arc/S-curve, 0.9 dramatic)"),
+      fontSize: z.enum(["xs", "sm", "md", "lg", "xl"]).optional().default("sm"),
+      framed: z.boolean().optional().default(false).describe("Draw a crisp box around the callout text"),
+      style: LineStyleSchema.optional().default("dashed"),
+      startArrow: ArrowTipSchema.optional().default("none"),
+      endArrow: ArrowTipSchema.optional().default("stealth"),
+      color: z.string().optional(),
+      strokeWidth: z.number().positive().optional(),
+    },
+    async (args) => {
+      const { result, syncedWithBridge } = await session.mutate<
+        { error: string } | { text?: TextElement; curve: CurveArrowElement }
+      >((doc) => {
+        const built = buildPerpendicularCallout(doc, {
+          text: args.text,
+          at: args.at,
+          fromElementId: args.fromElementId,
+          target: args.target as { componentId: string; pin?: string } | Point,
+          exitEdge: args.exitEdge as "auto" | BoxEdge,
+          entryEdge: args.entryEdge as "auto" | BoxEdge,
+          gap: args.gap,
+          curvature: args.curvature,
+          fontSize: args.fontSize,
+          framed: args.framed,
+          style: args.style,
+          startArrow: args.startArrow,
+          endArrow: args.endArrow,
+          color: args.color,
+          strokeWidth: args.strokeWidth,
+        });
+        if ("error" in built) return { document: doc, result: built };
+        const added: SchematicElement[] = [];
+        if (built.textElement) {
+          built.textElement.id = uniqueElementId(doc, built.textElement.id);
+          added.push(built.textElement);
+        }
+        built.curveElement.id = uniqueElementId(doc, built.curveElement.id);
+        added.push(built.curveElement);
+        return {
+          document: { ...doc, elements: [...doc.elements, ...added] },
+          result: {
+            ...(built.textElement ? { text: built.textElement } : {}),
+            curve: built.curveElement,
+          },
+        };
+      });
+      return textJson({ ...result, syncedWithBridge });
+    },
+  );
+
+  // 11. add_shape & frame_elements
+  server.tool(
+    "frame_elements",
+    "Auto-wrap a group of components (by id or designator), their labels, special modifiers (bodydiode/photo/gate sticks), and internal wires with a cleanly padded dashed/solid stage frame. Guarantees no component, wire loop, or label is clipped by the frame border, and automatically reserves top header clearance for the frame title.",
+    {
+      elementIds: z.array(z.string()).min(1).describe("Component designators or element IDs to enclose, e.g. ['M1'] or ['U1', 'U2', 'R1a', 'RG', 'R1b']"),
+      label: z.string().optional().describe("Stage / subsystem title shown inside the frame header"),
+      labelPos: z.enum(["top-left", "top", "center", "bottom"]).optional().default("top-left"),
+      padding: z.number().min(0.1).max(3).optional().default(0.45).describe("Uniform inner margin in cm around all enclosed bodies, labels, and internal wires"),
+      topPadding: z.number().min(0.1).max(3).optional().describe("Optional explicit top margin in cm (defaults to padding + 0.55 when label is at top)"),
+      includeInternalWires: z.boolean().optional().default(true).describe("Include wires whose endpoints are both inside the enclosed group"),
+      cornerRadius: z.number().min(0).optional().default(0.15),
+      stroke: z.enum(["solid", "dashed", "dotted", "none"]).optional().default("dashed"),
+      strokeWidth: z.number().positive().optional(),
+      color: z.string().optional().default("#6b7280"),
+      fill: z.string().optional(),
+      fillOpacity: z.number().min(0).max(1).optional().default(0.04),
+    },
+    async (args) => {
+      const { result, syncedWithBridge } = await session.mutate<
+        { error: string } | { shape: ShapeElement; enclosedCount: number; bounds: { x: number; y: number; width: number; height: number } }
+      >((doc) => {
+        const computed = computeFrameForElements(doc, args.elementIds, {
+          padding: args.padding,
+          topPadding: args.topPadding,
+          includeInternalWires: args.includeInternalWires,
+          label: args.label,
+          labelPos: args.labelPos,
+        });
+        if (!computed) {
+          return {
+            document: doc,
+            result: { error: `None of the requested elements were found: ${args.elementIds.join(", ")}` },
+          };
+        }
+        const shape: ShapeElement = {
+          id: uniqueElementId(doc, generateId("frame")),
+          kind: "shape",
+          shape: "rect",
+          x: computed.x,
+          y: computed.y,
+          width: computed.width,
+          height: computed.height,
+          cornerRadius: args.cornerRadius,
+          stroke: args.stroke,
+          ...(args.strokeWidth !== undefined ? { strokeWidth: args.strokeWidth } : {}),
+          ...(args.color ? { color: args.color } : {}),
+          ...(args.fill ? { fill: args.fill } : {}),
+          ...(args.fill ? { fillOpacity: args.fillOpacity } : {}),
+          ...(args.label ? { label: args.label } : {}),
+          labelPos: args.labelPos,
+        };
+        // Insert frame at the start of elements so it draws cleanly behind components and wires
+        return {
+          document: { ...doc, elements: [shape, ...doc.elements] },
+          result: {
+            shape,
+            enclosedCount: computed.includedIds.length,
+            bounds: {
+              x: computed.x,
+              y: computed.y,
+              width: computed.width,
+              height: computed.height,
+            },
+          },
+        };
+      });
+      return textJson({ ...result, syncedWithBridge });
+    },
+  );
+
   server.tool(
     "add_shape",
     "Add a geometric shape or functional stage frame (rect, circle, ellipse, polygon) with optional dashed border, corner radius, subtle fill, and label.",
@@ -960,7 +1104,7 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
   // 17. validate_schematic
   server.tool(
     "validate_schematic",
-    "Lint the active schematic for overlapping components, broken pin references, duplicate designators, zero-length wires, and unconnected pins.",
+    "Lint the active schematic for electrical and visual layout quality: overlapping components, broken pin references, duplicate designators, zero-length wires, unconnected pins, overlapping labels, labels sitting on wires, and frame borders clipping components or labels.",
     {},
     async () => {
       const { document } = await session.getDocument();

@@ -21,6 +21,7 @@ import {
   roundCoord,
 } from "./geometry.js";
 import { getSymbol, getEffectiveStandard, getSymbolGraphic } from "./symbols/catalog.js";
+import { resolveNodeLabelSide } from "./layout.js";
 
 const themes = {
   dark: { bg: "#0b0b0c", ink: "#ededeb", muted: "#82827d", grid: "#1c1c20" },
@@ -203,10 +204,18 @@ function parseMathRuns(raw: string): TextRun[] {
   return runs;
 }
 
+function charWidthWeight(ch: string): number {
+  if ("ilIjtfr.,;:!|' ".includes(ch)) return 0.55;
+  if ("MWmw@%".includes(ch)) return 1.32;
+  if (/[A-Z0-9]/.test(ch)) return 1.05;
+  return 0.88;
+}
+
 function visibleWidthFactor(runs: TextRun[]): number {
   let total = 0;
   for (const r of runs) {
-    total += r.text.length * (r.script === "normal" ? 1 : 0.72);
+    const scale = r.script === "normal" ? 1 : 0.72;
+    for (const ch of r.text) total += charWidthWeight(ch) * scale;
   }
   return total;
 }
@@ -279,7 +288,7 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
   function text(p: Point, raw: string, color: string, size = 0.32, anchor = "middle", rotation = 0) {
     const rawLines = raw.split(/\n|\\\\/);
     const parsedLines = rawLines.map(parseMathRuns);
-    const w = Math.max(0.5, ...parsedLines.map(visibleWidthFactor)) * size * 0.58,
+    const w = Math.max(0.5, ...parsedLines.map(visibleWidthFactor)) * size * 0.55,
       h = parsedLines.length * size * 1.25;
     const left = anchor === "start" ? 0 : anchor === "end" ? -w : -w / 2;
     labels.push(shift(p, left, -h / 2), shift(p, left + w, h / 2));
@@ -455,26 +464,35 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
     const vertical = Math.abs(Math.sin((c.rotation * Math.PI) / 180)) > 0.707;
     const top = bipole ? Math.max(0.56, bounds.maxY - c.y + 0.22) : bounds.maxY - c.y + 0.24;
     const bottom = bipole ? Math.max(0.56, c.y - bounds.minY + 0.22) : c.y - bounds.minY + 0.24;
-    const pos = c.labelPos && c.labelPos !== "auto" ? c.labelPos : bipole && vertical ? "right" : "top";
-    const caption = (raw: string, side: string) => {
+    const pos = bipole
+      ? c.labelPos && c.labelPos !== "auto"
+        ? c.labelPos
+        : vertical
+          ? "right"
+          : "top"
+      : resolveNodeLabelSide(doc, c);
+    const caption = (raw: string, side: string, sz = 0.32, extraDy = 0) => {
       const dx = side === "left" ? bounds.minX - c.x - 0.14 : side === "right" ? bounds.maxX - c.x + 0.14 : 0;
-      const dy = side === "top" ? top : side === "bottom" ? -bottom : 0;
-      text(shift(c, dx, dy), raw, color, 0.32, dx < 0 ? "end" : dx > 0 ? "start" : "middle");
+      const dy = (side === "top" ? top : side === "bottom" ? -bottom : 0) + extraDy;
+      text(shift(c, dx, dy), raw, color, sz, dx < 0 ? "end" : dx > 0 ? "start" : "middle");
     };
-    if (c.label) caption(c.label, pos);
-    if (c.value) {
-      const valSide = bipole
-        ? pos === "top"
-          ? "bottom"
-          : pos === "bottom"
-            ? "top"
-            : pos === "right"
-              ? "left"
-              : "right"
-        : pos === "bottom"
-          ? "top"
-          : "bottom";
-      caption(c.value, valSide);
+    if (bipole) {
+      if (c.label) caption(c.label, pos);
+      if (c.value) {
+        const valSide =
+          pos === "top" ? "bottom" : pos === "bottom" ? "top" : pos === "right" ? "left" : "right";
+        caption(c.value, valSide);
+      }
+    } else if (c.label && c.value) {
+      // Stack label + value cleanly on the same pin-free side (matching exporter & textbook style)
+      const upperDy = pos === "top" ? 0.36 : pos === "bottom" ? 0 : 0.18;
+      const lowerDy = pos === "top" ? 0 : pos === "bottom" ? -0.34 : -0.18;
+      caption(c.label, pos, 0.32, upperDy);
+      caption(c.value, pos, 0.25, lowerDy);
+    } else if (c.label) {
+      caption(c.label, pos, 0.32);
+    } else if (c.value) {
+      caption(c.value, pos, 0.25);
     }
     if (bipole) {
       const a = pins.find((p) => p.pin === "a")!,
@@ -526,7 +544,7 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
     const color = colorOf(e),
       size = fontSizes[e.fontSize ?? "md"];
     const parsedLines = e.text.split(/\n|\\\\/).map(parseMathRuns);
-    const w = Math.max(0.5, ...parsedLines.map(visibleWidthFactor)) * size * 0.58;
+    const w = Math.max(0.5, ...parsedLines.map(visibleWidthFactor)) * size * 0.55;
     const h = parsedLines.length * size * 1.3;
     const boxAnchor = e.anchor ?? "center";
     const boxX0 = boxAnchor === "left" ? e.x : boxAnchor === "right" ? e.x - w : e.x - w / 2;

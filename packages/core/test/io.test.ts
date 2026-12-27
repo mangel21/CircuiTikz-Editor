@@ -295,14 +295,34 @@ describe("CircuiTikZ", () => {
     const d = createEmptyDocument();
     d.elements.push({ kind: "text", id: "t1", x: 0, y: 0, text: "V_1 (50%)" });
     d.elements.push({ kind: "text", id: "t2", x: 1, y: 2, text: "Controller", anchor: "left" });
+    d.elements.push({
+      kind: "component",
+      id: "q2",
+      symbolId: "nigbt",
+      designator: "Q2",
+      x: 5,
+      y: 0,
+      rotation: 0,
+      label: "Q_2",
+      value: "N-IGBT",
+      labelPos: "right",
+      options: { bodydiode: true },
+    });
     const tex = exportToLatex(d);
     expect(tex).toContain("50\\%");
     expect(tex).toContain("anchor=west");
     expect(tex).toContain("{Controller}");
     expect(tex).not.toContain("{$Controller$}");
+    expect(tex).toContain("{\\footnotesize N-IGBT}");
+    expect(tex).not.toContain("$N-IGBT$");
     const reText = importFromLatex(tex);
     expect(reText.document.elements.find((e) => e.kind === "text" && e.text === "Controller")).toMatchObject({
       anchor: "left",
+    });
+    expect(reText.document.elements.find((e) => e.kind === "component" && e.designator === "Q2")).toMatchObject({
+      label: "$Q_2$",
+      value: "N-IGBT",
+      labelPos: "right",
     });
 
     // SVG formats fractions, units & subscripts cleanly without leaking macro names or splitting text chunks
