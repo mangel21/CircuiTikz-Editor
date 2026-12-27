@@ -344,6 +344,9 @@ describe("MCP Server & Live Bridge", () => {
       })) as never,
     );
     expect(calloutRes.text.anchor).toBe("right");
+    // Framed callout arrow attaches FLUSH (0 gap) to the exact box border and exits strictly perpendicular
+    expect(calloutRes.curve.start.x).toBeCloseTo(-2.2, 4);
+    expect(calloutRes.curve.start.y).toBeCloseTo(0, 4);
     expect(calloutRes.curve.c1.y).toBeCloseTo(calloutRes.curve.start.y, 4);
     expect(calloutRes.curve.c1.x).toBeGreaterThan(calloutRes.curve.start.x);
 
@@ -351,6 +354,24 @@ describe("MCP Server & Live Bridge", () => {
       (await client.callTool({ name: "validate_schematic", arguments: {} })) as never,
     );
     expect(cleanDiag.counts.warnings).toBe(0);
+
+    // Linter catches a manual frame border coinciding with a parallel wire AND a wire grazing an op-amp body
+    await client.callTool({ name: "new_schematic", arguments: { name: "LinterCheck" } });
+    await client.callTool({ name: "add_component", arguments: { symbolId: "op_amp", x: 5, y: 3, designator: "U1" } });
+    await client.callTool({
+      name: "add_wire",
+      arguments: { points: [{ x: 3, y: 4.02 }, { x: 7, y: 4.02 }] },
+    });
+    await client.callTool({
+      name: "add_shape",
+      arguments: { shape: "rect", x: 5, y: 3, width: 4, height: 2.04, stroke: "dashed" },
+    });
+    const lintDiag = parseJsonToolResult(
+      (await client.callTool({ name: "validate_schematic", arguments: {} })) as never,
+    );
+    const codes = lintDiag.diagnostics.map((d: { code: string }) => d.code);
+    expect(codes).toContain("FRAME_COINCIDES_WIRE");
+    expect(codes).toContain("WIRE_GRAZES_COMPONENT");
 
     await client.close();
   });

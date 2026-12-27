@@ -104,10 +104,10 @@ export function routeOrthogonalWire(
   const xs = new Set([snapValue(midX, grid), midX, a.x, b.x]);
   const ys = new Set([snapValue(midY, grid), midY, a.y, b.y]);
   for (const box of obstacles) {
-    xs.add(snapOut(box.minX - 0.05, -1));
-    xs.add(snapOut(box.maxX + 0.05, 1));
-    ys.add(snapOut(box.minY - 0.05, -1));
-    ys.add(snapOut(box.maxY + 0.05, 1));
+    xs.add(snapOut(box.minX - 0.25, -1));
+    xs.add(snapOut(box.maxX + 0.25, 1));
+    ys.add(snapOut(box.minY - 0.25, -1));
+    ys.add(snapOut(box.maxY + 0.25, 1));
   }
   xs.add(snapOut(Math.min(a.x, b.x) - step, -1));
   xs.add(snapOut(Math.max(a.x, b.x) + step, 1));

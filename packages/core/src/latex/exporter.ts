@@ -346,7 +346,9 @@ export function exportToLatex(doc: SchematicDocument, options: LatexExportOption
       const o = ["align=" + (e.align ?? "center"), "font=\\" + fonts[e.fontSize ?? "md"], ...line(e)];
       if (e.anchor === "left") o.push("anchor=west");
       else if (e.anchor === "right") o.push("anchor=east");
-      if (e.framed) o.push("draw");
+      else if (e.anchor === "top") o.push("anchor=north");
+      else if (e.anchor === "bottom") o.push("anchor=south");
+      if (e.framed) o.push("draw", "inner xsep=5pt", "inner ysep=3.5pt");
       if (e.rotation) o.push("rotate=" + n(e.rotation));
       lines.push(
         "\\node" + opts(o) + " at " + xy(e) + " {" + e.text.split("\n").map(label).join("\\\\") + "};",

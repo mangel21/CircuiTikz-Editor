@@ -292,7 +292,16 @@ export function importFromLatex(tex: string): LatexImportResult {
       };
       const align = value(o, "align");
       const rawAnchor = value(o, "anchor");
-      const anchor = rawAnchor === "west" ? "left" : rawAnchor === "east" ? "right" : undefined;
+      const anchor =
+        rawAnchor === "west"
+          ? "left"
+          : rawAnchor === "east"
+            ? "right"
+            : rawAnchor === "north"
+              ? "top"
+              : rawAnchor === "south"
+                ? "bottom"
+                : undefined;
       doc.elements.push({
         kind: "text",
         id: generateId("text"),

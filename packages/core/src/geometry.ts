@@ -199,11 +199,14 @@ export function getElementBounds(doc: SchematicDocument, el: SchematicElement): 
             .replace(/\\([a-zA-Z]+)/g, "X")
             .replace(/\\[,;: ]/g, " ")
             .replace(/[{}]/g, "").length;
-        const w = Math.max(1, ...lines.map(visibleLen)) * size * 0.56 + 0.16,
-          h = size * 1.3 * lines.length + 0.12;
+        const padX = el.framed ? 0.14 : 0;
+        const padY = el.framed ? 0.08 : 0;
+        const w = Math.max(1, ...lines.map(visibleLen)) * size * 0.56 + 0.16 + padX * 2,
+          h = size * 1.3 * lines.length + 0.12 + padY * 2;
         const anchor = el.anchor ?? "center";
         const x0 = anchor === "left" ? 0 : anchor === "right" ? -w : -w / 2;
-        pts = corners(x0, -h / 2, w, h);
+        const y0 = anchor === "bottom" ? 0 : anchor === "top" ? -h : -h / 2;
+        pts = corners(x0, y0, w, h);
       } else if (el.shape === "polygon" && el.points) {
         pts = el.points.map((p) => ({ x: p.x - el.x, y: p.y - el.y }));
       } else if (el.shape === "ellipse" || el.shape === "circle") {

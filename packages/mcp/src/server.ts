@@ -701,7 +701,7 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
   // 10b. add_callout (bounding-box-aware perpendicular-exit callout arrow + optional text)
   server.tool(
     "add_callout",
-    "Create a crisp technical callout: places a positioned label (or uses an existing element via `fromElementId`) and draws a smooth curved arrow that exits STRICTLY PERPENDICULAR from the exact edge of the text box and arrives cleanly at an unobstructed body edge (or pin) of the target component, avoiding target labels.",
+    "Create a crisp technical callout: places a positioned label (or uses an existing element via `fromElementId`) and draws a smooth curved arrow that attaches FLUSH (0 gap when framed: true) and exits STRICTLY PERPENDICULAR from the exact edge of the text box toward an unobstructed body edge (or pin) of the target component.",
     {
       text: z.string().optional().describe("Callout text / LaTeX label to create (omit if using fromElementId)"),
       at: PointSchema.optional().describe("Anchor position (x, y) in TikZ cm for the new callout text; its exiting edge locks mathematically to this coordinate in LaTeX, SVG, and Web"),
@@ -771,13 +771,13 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
   // 11. add_shape & frame_elements
   server.tool(
     "frame_elements",
-    "Auto-wrap a group of components (by id or designator), their labels, special modifiers (bodydiode/photo/gate sticks), and internal wires with a cleanly padded dashed/solid stage frame. Guarantees no component, wire loop, or label is clipped by the frame border, and automatically reserves top header clearance for the frame title.",
+    "Auto-wrap a group of components (by id or designator), their labels, special modifiers (bodydiode/photo/gate sticks), and internal wires with a sleek, cleanly padded dashed/solid stage frame. Automatically avoids coinciding with nearby parallel wires and reserves top header clearance for the frame title.",
     {
       elementIds: z.array(z.string()).min(1).describe("Component designators or element IDs to enclose, e.g. ['M1'] or ['U1', 'U2', 'R1a', 'RG', 'R1b']"),
       label: z.string().optional().describe("Stage / subsystem title shown inside the frame header"),
       labelPos: z.enum(["top-left", "top", "center", "bottom"]).optional().default("top-left"),
-      padding: z.number().min(0.1).max(3).optional().default(0.45).describe("Uniform inner margin in cm around all enclosed bodies, labels, and internal wires"),
-      topPadding: z.number().min(0.1).max(3).optional().describe("Optional explicit top margin in cm (defaults to padding + 0.55 when label is at top)"),
+      padding: z.number().min(0.1).max(3).optional().default(0.34).describe("Uniform inner margin in cm around all enclosed bodies, labels, and internal wires"),
+      topPadding: z.number().min(0.1).max(3).optional().describe("Optional explicit top margin in cm (defaults to padding + 0.42 when label is at top)"),
       includeInternalWires: z.boolean().optional().default(true).describe("Include wires whose endpoints are both inside the enclosed group"),
       cornerRadius: z.number().min(0).optional().default(0.15),
       stroke: z.enum(["solid", "dashed", "dotted", "none"]).optional().default("dashed"),
@@ -892,21 +892,23 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
   // 12. add_text
   server.tool(
     "add_text",
-    "Add a LaTeX math or text annotation at (x, y) in TikZ cm. Set `anchor: 'left'` to pin the left edge at x (ideal for titles and left-aligned callouts), `'center'` (default) to center at x, or `'right'` to pin the right edge at x.",
+    "Add a LaTeX math or text annotation at (x, y) in TikZ cm. Set `anchor` to pin a specific outer edge at (x, y): 'left' (west), 'right' (east), 'top' (north), 'bottom' (south), or 'center' (default).",
     {
       x: z.number(),
       y: z.number(),
       text: z.string().describe("Plain text or LaTeX math, e.g. '$V_{out} = -\\frac{R_f}{R_1} V_{in}$'"),
       fontSize: z.enum(["xs", "sm", "md", "lg", "xl"]).optional().default("md"),
       align: z.enum(["left", "center", "right"]).optional(),
-      anchor: z.enum(["left", "center", "right"]).optional().default("center"),
+      anchor: z.enum(["left", "center", "right", "top", "bottom"]).optional().default("center"),
       rotation: z.number().optional(),
       color: z.string().optional(),
       framed: z.boolean().optional().default(false),
     },
     async (args) => {
       const { result: textEl, syncedWithBridge } = await session.mutate((doc) => {
-        const align = args.align ?? args.anchor;
+        const align =
+          args.align ??
+          (args.anchor === "left" || args.anchor === "right" ? args.anchor : "center");
         const created: TextElement = {
           id: uniqueElementId(doc, generateId("txt")),
           kind: "text",

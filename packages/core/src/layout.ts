@@ -176,17 +176,18 @@ export function getElementLabelBoxes(doc: SchematicDocument, el: SchematicElemen
   const out: LabelBox[] = [];
   if (el.kind === "text") {
     const { width, height } = estimateTextDimensions(el.text, el.fontSize ?? "md");
-    const padX = el.framed ? 0.14 : 0;
-    const padY = el.framed ? 0.08 : 0;
+    const padX = el.framed ? 0.16 : 0;
+    const padY = el.framed ? 0.1 : 0;
     const w = width + padX * 2;
     const h = height + padY * 2;
     const anchor = el.anchor ?? "center";
     const growX = anchor === "left" ? 1 : anchor === "right" ? -1 : 0;
+    const growY = anchor === "bottom" ? 1 : anchor === "top" ? -1 : 0;
     out.push({
       ownerId: el.id,
       role: "text",
       text: el.text,
-      box: boxFromAnchor({ x: el.x, y: el.y }, w, h, growX, 0),
+      box: boxFromAnchor({ x: el.x, y: el.y }, w, h, growX, growY),
     });
     return out;
   }
@@ -464,21 +465,21 @@ export function computeFrameForElements(
   }
 
   const full = boundsOf(basePts);
-  const pad = options.padding ?? 0.45;
+  const pad = options.padding ?? 0.34;
   const hasTopTitle = Boolean(options.label && (options.labelPos ?? "top-left") !== "bottom" && options.labelPos !== "center");
   const hasBotTitle = Boolean(options.label && options.labelPos === "bottom");
-  const topPad = options.topPadding ?? (hasTopTitle ? pad + 0.55 : pad);
-  const botPad = hasBotTitle ? pad + 0.5 : pad;
+  const topPad = options.topPadding ?? (hasTopTitle ? pad + 0.42 : pad);
+  const botPad = hasBotTitle ? pad + 0.42 : pad;
 
   let minX = full.minX - pad;
   let maxX = full.maxX + pad;
-  const minY = full.minY - botPad;
-  const maxY = full.maxY + topPad;
+  let minY = full.minY - botPad;
+  let maxY = full.maxY + topPad;
 
   // Ensure the frame is wide enough for its own header label without overflowing
   if (options.label) {
     const lblDim = estimateTextDimensions(options.label, "sm");
-    const minWidth = lblDim.width + 0.55;
+    const minWidth = lblDim.width + 0.45;
     if (maxX - minX < minWidth) {
       const extra = minWidth - (maxX - minX);
       if ((options.labelPos ?? "top-left") === "top-left") {
@@ -486,6 +487,47 @@ export function computeFrameForElements(
       } else {
         minX -= extra / 2;
         maxX += extra / 2;
+      }
+    }
+  }
+
+  // Nudge any frame border that would run parallel and nearly coincident with a wire segment
+  const allWireSegs: [Point, Point][] = [];
+  for (const el of doc.elements) {
+    if (el.kind !== "wire") continue;
+    const pts = resolveWireVertices(doc, el);
+    for (let i = 1; i < pts.length; i++) allWireSegs.push([pts[i - 1]!, pts[i]!]);
+  }
+  const minClear = 0.22;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const [a, b] of allWireSegs) {
+      const horiz = Math.abs(a.y - b.y) < 1e-4;
+      const vert = Math.abs(a.x - b.x) < 1e-4;
+      if (horiz) {
+        const x0 = Math.min(a.x, b.x),
+          x1 = Math.max(a.x, b.x);
+        const overlap = Math.min(maxX, x1) - Math.max(minX, x0);
+        if (overlap > 0.25) {
+          if (Math.abs(a.y - minY) < minClear) {
+            // Pull inward if still safely clear of enclosed elements, else push outward past wire
+            minY = a.y + minClear <= full.minY - 0.14 ? a.y + minClear : a.y - minClear;
+          }
+          if (Math.abs(a.y - maxY) < minClear) {
+            maxY = a.y - minClear >= full.maxY + (hasTopTitle ? 0.48 : 0.14) ? a.y - minClear : a.y + minClear;
+          }
+        }
+      } else if (vert) {
+        const y0 = Math.min(a.y, b.y),
+          y1 = Math.max(a.y, b.y);
+        const overlap = Math.min(maxY, y1) - Math.max(minY, y0);
+        if (overlap > 0.25) {
+          if (Math.abs(a.x - minX) < minClear) {
+            minX = a.x + minClear <= full.minX - 0.14 ? a.x + minClear : a.x - minClear;
+          }
+          if (Math.abs(a.x - maxX) < minClear) {
+            maxX = a.x - minClear >= full.maxX + 0.14 ? a.x - minClear : a.x + minClear;
+          }
+        }
       }
     }
   }
@@ -663,15 +705,14 @@ export function buildPerpendicularCallout(
             ? "top"
             : "bottom";
     }
-    start = edgePoint(srcBox, exitEdge, gap);
+    const flushSrc = src.kind === "shape" || (src.kind === "text" && src.framed === true);
+    start = edgePoint(srcBox, exitEdge, flushSrc ? 0 : Math.min(gap, 0.08));
   } else {
     if (!spec.text || !spec.at) {
       return { error: "Provide either (text + at) or fromElementId for add_callout." };
     }
     const fontSize = spec.fontSize ?? "sm";
     const dim = estimateTextDimensions(spec.text, fontSize);
-    const padX = spec.framed ? 0.14 : 0;
-    const padY = spec.framed ? 0.08 : 0;
     const dx = targetCenter.x - spec.at.x;
     const dy = targetCenter.y - spec.at.y;
 
@@ -688,10 +729,11 @@ export function buildPerpendicularCallout(
             : "bottom";
     }
 
-    // Lock anchor to the exit edge so the start point is mathematically exact in pdflatex, SVG, and Web!
-    const anchor: TextElement["anchor"] =
+    // Lock the text box's outer exit edge directly to spec.at in pdflatex, SVG, and Web!
+    // When framed: true, the arrow attaches FLUSH (0 gap) to the exact border of the box.
+    const anchor: TextElement["anchor"] = exitEdge;
+    const align: TextElement["align"] =
       exitEdge === "right" ? "right" : exitEdge === "left" ? "left" : "center";
-    const align: TextElement["align"] = anchor;
 
     textElement = {
       id: generateId("txt"),
@@ -701,24 +743,21 @@ export function buildPerpendicularCallout(
       text: spec.text,
       fontSize,
       align,
-      ...(anchor !== "center" ? { anchor } : {}),
+      anchor,
       ...(spec.color ? { color: spec.color } : {}),
       ...(spec.framed ? { framed: true } : {}),
     };
 
-    if (exitEdge === "right") {
-      start = { x: roundCoord(spec.at.x + padX + gap, 4), y: roundCoord(spec.at.y, 4) };
-      sourceCenter = { x: spec.at.x - dim.width / 2, y: spec.at.y };
-    } else if (exitEdge === "left") {
-      start = { x: roundCoord(spec.at.x - padX - gap, 4), y: roundCoord(spec.at.y, 4) };
-      sourceCenter = { x: spec.at.x + dim.width / 2, y: spec.at.y };
-    } else if (exitEdge === "top") {
-      start = { x: roundCoord(spec.at.x, 4), y: roundCoord(spec.at.y + dim.height / 2 + padY + gap, 4) };
-      sourceCenter = spec.at;
-    } else {
-      start = { x: roundCoord(spec.at.x, 4), y: roundCoord(spec.at.y - dim.height / 2 - padY - gap, 4) };
-      sourceCenter = spec.at;
-    }
+    const srcGap = spec.framed ? 0 : Math.min(gap, 0.08);
+    const nExit = edgeNormal(exitEdge);
+    start = {
+      x: roundCoord(spec.at.x + nExit.x * srcGap, 4),
+      y: roundCoord(spec.at.y + nExit.y * srcGap, 4),
+    };
+    sourceCenter = {
+      x: spec.at.x - nExit.x * (dim.width / 2),
+      y: spec.at.y - nExit.y * (dim.height / 2),
+    };
   }
 
   // 3. Choose target entry edge (preferring unobstructed edges without labels!)
@@ -942,6 +981,39 @@ export function lintLayoutGeometry(doc: SchematicDocument): Diagnostic[] {
         });
       }
     }
+
+    // 3b. Frame border running parallel and nearly coincident with a wire segment
+    for (const w of wires) {
+      const pts = resolveWireVertices(doc, w);
+      let coincides = false;
+      let hitPt: Point | undefined;
+      for (let i = 1; i < pts.length && !coincides; i++) {
+        const a = pts[i - 1]!,
+          b = pts[i]!;
+        if (Math.abs(a.y - b.y) < 1e-4) {
+          const overlap = Math.min(fMaxX, Math.max(a.x, b.x)) - Math.max(fMinX, Math.min(a.x, b.x));
+          if (overlap > 0.25 && (Math.abs(a.y - fMinY) < 0.16 || Math.abs(a.y - fMaxY) < 0.16)) {
+            coincides = true;
+            hitPt = { x: (Math.max(fMinX, Math.min(a.x, b.x)) + Math.min(fMaxX, Math.max(a.x, b.x))) / 2, y: a.y };
+          }
+        } else if (Math.abs(a.x - b.x) < 1e-4) {
+          const overlap = Math.min(fMaxY, Math.max(a.y, b.y)) - Math.max(fMinY, Math.min(a.y, b.y));
+          if (overlap > 0.25 && (Math.abs(a.x - fMinX) < 0.16 || Math.abs(a.x - fMaxX) < 0.16)) {
+            coincides = true;
+            hitPt = { x: a.x, y: (Math.max(fMinY, Math.min(a.y, b.y)) + Math.min(fMaxY, Math.max(a.y, b.y))) / 2 };
+          }
+        }
+      }
+      if (coincides) {
+        diagnostics.push({
+          severity: "warning",
+          code: "FRAME_COINCIDES_WIRE",
+          message: `Frame '${frame.label ?? frame.id}' border runs nearly on top of parallel wire ${w.id}.`,
+          elementIds: [frame.id, w.id],
+          point: hitPt,
+        });
+      }
+    }
   }
 
   // 4. Curve arrow tip stabbing inside a label box
@@ -967,6 +1039,53 @@ export function lintLayoutGeometry(doc: SchematicDocument): Diagnostic[] {
             point: tip,
           });
         }
+      }
+    }
+  }
+
+  // 5. Wire segment grazing or cutting through a non-connected multi-pin component body (e.g. feedback hugging op-amp corner)
+  const bodyComps = doc.elements.filter((e): e is ComponentElement => {
+    if (e.kind !== "component") return false;
+    const sym = getSymbol(e.symbolId);
+    return Boolean(sym && sym.placement === "node" && sym.category !== "grounds");
+  });
+  for (const w of wires) {
+    const pts = resolveWireVertices(doc, w);
+    for (const c of bodyComps) {
+      const pins = getComponentPins(c, doc.settings.standard);
+      const cb = getElementBounds(doc, c);
+      // Use a tight clearance envelope (+0.08 cm outside the symbol graphic)
+      const padded: BoundingBox = {
+        minX: cb.minX - 0.06,
+        minY: cb.minY - 0.06,
+        maxX: cb.maxX + 0.06,
+        maxY: cb.maxY + 0.06,
+        width: cb.width + 0.12,
+        height: cb.height + 0.12,
+      };
+      let grazes = false;
+      let hitPt: Point | undefined;
+      for (let i = 1; i < pts.length && !grazes; i++) {
+        const a = pts[i - 1]!,
+          b = pts[i]!;
+        // Skip segments that intentionally terminate on a pin of this component
+        const touchesOwnPin = pins.some(
+          (p) => distance(a, p) <= 0.08 || distance(b, p) <= 0.08,
+        );
+        if (touchesOwnPin) continue;
+        if (segmentIntersectsBox(a, b, padded, 0)) {
+          grazes = true;
+          hitPt = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        }
+      }
+      if (grazes) {
+        diagnostics.push({
+          severity: "warning",
+          code: "WIRE_GRAZES_COMPONENT",
+          message: `Wire ${w.id} runs too close to ${c.designator} body; leave at least 0.25 cm clearance.`,
+          elementIds: [w.id, c.id],
+          point: hitPt,
+        });
       }
     }
   }

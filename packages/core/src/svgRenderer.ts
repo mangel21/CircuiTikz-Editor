@@ -546,18 +546,26 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
     const parsedLines = e.text.split(/\n|\\\\/).map(parseMathRuns);
     const w = Math.max(0.5, ...parsedLines.map(visibleWidthFactor)) * size * 0.55;
     const h = parsedLines.length * size * 1.3;
+    const padX = e.framed ? 0.16 : 0;
+    const padY = e.framed ? 0.10 : 0;
+    const outerW = w + padX * 2;
+    const outerH = h + padY * 2;
     const boxAnchor = e.anchor ?? "center";
-    const boxX0 = boxAnchor === "left" ? e.x : boxAnchor === "right" ? e.x - w : e.x - w / 2;
+    // Lock outer box border to exact (e.x, e.y) matching TikZ anchor=west/east/north/south
+    const outerX0 = boxAnchor === "left" ? e.x : boxAnchor === "right" ? e.x - outerW : e.x - outerW / 2;
+    const outerYTopTikz = boxAnchor === "top" ? e.y : boxAnchor === "bottom" ? e.y + outerH : e.y + outerH / 2;
+    const centerYTikz = outerYTopTikz - outerH / 2;
     paths.push(`<g transform="rotate(${-(e.rotation ?? 0)} ${xy(e)})">`);
     if (e.framed)
       paths.push(
-        `<rect x="${f(boxX0 - 0.14)}" y="${f(-e.y - h / 2 - 0.08)}" width="${f(w + 0.28)}" height="${f(h + 0.16)}" stroke="${xml(color)}" stroke-width=".015"/>`,
+        `<rect x="${f(outerX0)}" y="${f(-outerYTopTikz)}" width="${f(outerW)}" height="${f(outerH)}" stroke="${xml(color)}" stroke-width=".015"/>`,
       );
-    const textAlign = e.align ?? (boxAnchor === "center" ? "center" : boxAnchor);
+    const innerX0 = outerX0 + padX;
+    const textAlign = e.align ?? (boxAnchor === "left" || boxAnchor === "right" ? boxAnchor : "center");
     const svgAnchor = textAlign === "left" ? "start" : textAlign === "right" ? "end" : "middle";
     const textX =
-      textAlign === "left" ? boxX0 : textAlign === "right" ? boxX0 + w : boxX0 + w / 2;
-    text({ x: textX, y: e.y }, e.text, color, size, svgAnchor);
+      textAlign === "left" ? innerX0 : textAlign === "right" ? innerX0 + w : innerX0 + w / 2;
+    text({ x: textX, y: centerYTikz }, e.text, color, size, svgAnchor);
     paths.push("</g>");
   }
 

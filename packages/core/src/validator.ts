@@ -39,6 +39,7 @@ const POLES = new Set<PoleSpec>(["", "o-o", "*-*", "o-*", "*-o", "-o", "o-", "-*
 const WIRE_POLES = new Set<"none" | "circ" | "ocirc">(["none", "circ", "ocirc"]);
 const FONT_SIZES = new Set<NonNullable<TextElement["fontSize"]>>(["xs", "sm", "md", "lg", "xl"]);
 const ALIGNS = new Set<NonNullable<TextElement["align"]>>(["left", "center", "right"]);
+const TEXT_ANCHORS = new Set<NonNullable<TextElement["anchor"]>>(["left", "center", "right", "top", "bottom"]);
 
 function finite(v: unknown, fallback: number): number {
   return typeof v === "number" && Number.isFinite(v) ? v : fallback;
@@ -330,7 +331,7 @@ export function normalizeSchematicDocument(
           ...(ALIGNS.has(e.align as NonNullable<TextElement["align"]>)
             ? { align: e.align as TextElement["align"] }
             : {}),
-          ...(ALIGNS.has(e.anchor as NonNullable<TextElement["anchor"]>)
+          ...(TEXT_ANCHORS.has(e.anchor as NonNullable<TextElement["anchor"]>)
             ? { anchor: e.anchor as TextElement["anchor"] }
             : {}),
           ...(typeof e.rotation === "number" && Number.isFinite(e.rotation) ? { rotation: e.rotation } : {}),
