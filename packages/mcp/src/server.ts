@@ -328,11 +328,25 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
   // 7. add_component
   server.tool(
     "add_component",
-    "Place a CircuiTikZ component at (x, y) in TikZ cm (x right, y up) and return its exact resolved world pin coordinates for immediate wiring.",
+    "Place a CircuiTikZ component at (x, y) in TikZ cm (x right, y up), OR align one of its pins directly to a target coordinate or existing component pin via `placePin` (with optional `autoConnect: true`). Returns exact resolved world pin coordinates for immediate wiring.",
     {
       symbolId: z.string().describe("Symbol id from list_symbols (e.g. 'resistor', 'capacitor', 'op_amp', 'nmos', 'ground', 'vcc')"),
-      x: z.number().describe("Center X coordinate in TikZ cm"),
-      y: z.number().describe("Center Y coordinate in TikZ cm (positive is UP)"),
+      x: z.number().optional().describe("Center X coordinate in TikZ cm (required unless placePin is given)"),
+      y: z.number().optional().describe("Center Y coordinate in TikZ cm, positive is UP (required unless placePin is given)"),
+      placePin: z
+        .object({
+          pin: z.string().describe("Pin id on the NEW component to position (e.g. 'in', 'a', 'b', 'G', 'S', '-')"),
+          at: EndpointSchema.describe("Target coordinate {x, y} or existing pin {componentId, pin}"),
+          dx: z.number().optional().default(0).describe("Optional horizontal offset in cm from `at`"),
+          dy: z.number().optional().default(0).describe("Optional vertical offset in cm from `at`"),
+          autoConnect: z
+            .boolean()
+            .optional()
+            .default(false)
+            .describe("When true and offset is non-zero, automatically route a wire from `at` to the new component's `pin`"),
+        })
+        .optional()
+        .describe("Exact pin-based placement (computes center x,y automatically to sub-mm precision)"),
       id: z.string().optional(),
       designator: z.string().optional().describe("Reference designator / TikZ node name (e.g. 'R1', 'U1'). Auto-generated if omitted."),
       rotation: z.number().optional().default(0).describe("CCW rotation in degrees (0, 90, 180, 270, etc.)"),
@@ -342,7 +356,7 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
       span: z.number().positive().optional().describe("Total pin-to-pin span in cm for bipoles (default 2.0)"),
       styleVariant: z.enum(["inherit", "american", "european"]).optional().default("inherit"),
       label: z.string().optional().describe("Primary label, e.g. 'R_1' or '$R_1$'"),
-      value: z.string().optional().describe("Component value annotation, e.g. '10\\,\\mathrm{k\\Omega}'"),
+      value: z.string().optional().describe("Component value annotation, e.g. '10\\,\\mathrm{k}\\Omega'"),
       labelPos: z.enum(["auto", "top", "bottom", "left", "right", "center"]).optional(),
       voltage: z
         .object({
@@ -367,16 +381,21 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
       if (!sym) {
         return textJson({ error: `Unknown symbol '${args.symbolId}'. Call list_symbols first.` });
       }
-      const { result, document, syncedWithBridge } = await session.mutate((doc) => {
+      if (!args.placePin && (args.x === undefined || args.y === undefined)) {
+        return textJson({ error: "Provide either (x, y) coordinates or placePin." });
+      }
+      const { result, document, syncedWithBridge } = await session.mutate<
+        { error: string } | { comp: ComponentElement; autoWire?: WireElement }
+      >((doc) => {
         const designator = args.designator ?? nextDesignator(doc, sym.prefix);
         const id = uniqueElementId(doc, args.id ?? designator);
-        const comp: ComponentElement = {
+        const baseComp: ComponentElement = {
           id,
           kind: "component",
           symbolId: sym.id,
           designator,
-          x: roundCoord(args.x),
-          y: roundCoord(args.y),
+          x: roundCoord(args.x ?? 0, 4),
+          y: roundCoord(args.y ?? 0, 4),
           rotation: args.rotation,
           ...(args.mirrorX ? { mirrorX: true } : {}),
           ...(args.mirrorY ? { mirrorY: true } : {}),
@@ -396,16 +415,76 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
           ...(args.options !== undefined ? { options: args.options } : {}),
           ...(args.color !== undefined ? { color: args.color } : {}),
         };
+
+        if (args.placePin) {
+          const protoPins = getComponentPins({ ...baseComp, x: 0, y: 0 }, doc.settings.standard);
+          const myPin =
+            protoPins.find((p) => p.pin === args.placePin!.pin) ??
+            protoPins.find((p) => p.tikzAnchor === args.placePin!.pin);
+          if (!myPin) {
+            return {
+              document: doc,
+              result: {
+                error: `Unknown pin '${args.placePin.pin}' on '${sym.id}'. Available pins: ${protoPins.map((p) => p.pin).join(", ")}`,
+              },
+            };
+          }
+          let targetPt: Point;
+          if ("componentId" in args.placePin.at) {
+            const resolved = resolvePinRef(doc, args.placePin.at);
+            if (!resolved) {
+              return {
+                document: doc,
+                result: {
+                  error: `Cannot resolve target pin ${args.placePin.at.componentId}.${args.placePin.at.pin}.`,
+                },
+              };
+            }
+            targetPt = { x: resolved.x, y: resolved.y };
+          } else {
+            targetPt = args.placePin.at;
+          }
+          baseComp.x = roundCoord(targetPt.x + (args.placePin.dx ?? 0) - myPin.x, 4);
+          baseComp.y = roundCoord(targetPt.y + (args.placePin.dy ?? 0) - myPin.y, 4);
+        }
+
+        let nextDoc: SchematicDocument = { ...doc, elements: [...doc.elements, baseComp] };
+        let autoWire: WireElement | undefined;
+        if (args.placePin?.autoConnect) {
+          const placedPin = getComponentPins(baseComp, nextDoc.settings.standard).find(
+            (p) => p.pin === args.placePin!.pin || p.tikzAnchor === args.placePin!.pin,
+          );
+          const targetPt =
+            "componentId" in args.placePin.at
+              ? resolvePinRef(nextDoc, args.placePin.at)
+              : args.placePin.at;
+          if (
+            placedPin &&
+            targetPt &&
+            Math.hypot(placedPin.x - targetPt.x, placedPin.y - targetPt.y) > 1e-3
+          ) {
+            const conn = connectPinsInDocument(
+              nextDoc,
+              args.placePin.at as PinRef | Point,
+              { componentId: baseComp.id, pin: placedPin.pin },
+              { gridSize: nextDoc.settings.gridSize },
+            );
+            nextDoc = conn.document;
+            autoWire = conn.wire;
+          }
+        }
         return {
-          document: { ...doc, elements: [...doc.elements, comp] },
-          result: comp,
+          document: nextDoc,
+          result: { comp: baseComp, ...(autoWire ? { autoWire } : {}) },
         };
       });
-      const pins = getComponentPins(result, document.settings.standard);
+      if ("error" in result) return textJson(result);
+      const pins = getComponentPins(result.comp, document.settings.standard);
       return textJson({
-        added: result,
-        effectiveStandard: getEffectiveStandard(result, document.settings.standard),
+        added: result.comp,
+        effectiveStandard: getEffectiveStandard(result.comp, document.settings.standard),
         pins,
+        ...(result.autoWire ? { autoWire: result.autoWire } : {}),
         syncedWithBridge,
       });
     },
@@ -414,7 +493,7 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
   // 8. connect_pins
   server.tool(
     "connect_pins",
-    "Route a clean pin-direction-aware orthogonal wire between two component pins or coordinates, automatically avoiding component bodies and preserving TikZ node anchor references.",
+    "Route a clean pin-direction-aware orthogonal wire between two component pins or coordinates, automatically avoiding component bodies and preserving TikZ node anchor references. If both endpoints are already coincident (distance < 0.001 cm), skips creating a redundant zero-length wire.",
     {
       from: EndpointSchema.describe("Start pinRef {componentId, pin} or coordinate {x, y}"),
       to: EndpointSchema.describe("End pinRef {componentId, pin} or coordinate {x, y}"),
@@ -441,7 +520,40 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
         .optional(),
     },
     async (args) => {
-      const { result: wire, syncedWithBridge } = await session.mutate((doc) => {
+      const { result, syncedWithBridge } = await session.mutate<
+        { error: string } | { alreadyConnected: true; point: Point } | { wire: WireElement }
+      >((doc) => {
+        const resolveEnd = (ep: PinRef | Point): { point: Point } | { error: string } => {
+          if (!("componentId" in ep)) return { point: ep };
+          const p = resolvePinRef(doc, ep);
+          if (p) return { point: { x: p.x, y: p.y } };
+          const comp = doc.elements.find(
+            (e): e is ComponentElement =>
+              e.kind === "component" && (e.id === ep.componentId || e.designator === ep.componentId),
+          );
+          if (!comp) return { error: `Unknown component '${ep.componentId}'.` };
+          const available = getComponentPins(comp, doc.settings.standard)
+            .map((pin) => pin.pin)
+            .join(", ");
+          return {
+            error: `Unknown pin '${ep.pin}' on '${comp.designator}'. Available pins: ${available}`,
+          };
+        };
+        const a = resolveEnd(args.from as PinRef | Point);
+        if ("error" in a) return { document: doc, result: a };
+        const b = resolveEnd(args.to as PinRef | Point);
+        if ("error" in b) return { document: doc, result: b };
+
+        if (
+          (!args.waypoints || args.waypoints.length === 0) &&
+          Math.hypot(a.point.x - b.point.x, a.point.y - b.point.y) < 1e-3
+        ) {
+          return {
+            document: doc,
+            result: { alreadyConnected: true as const, point: a.point },
+          };
+        }
+
         const { document: nextDoc, wire: created } = connectPinsInDocument(
           doc,
           args.from as PinRef | Point,
@@ -459,9 +571,9 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
         if (args.startPole) created.startPole = args.startPole;
         if (args.endPole) created.endPole = args.endPole;
         if (args.currentArrow) created.currentArrow = args.currentArrow;
-        return { document: nextDoc, result: created };
+        return { document: nextDoc, result: { wire: created } };
       });
-      return textJson({ wire, syncedWithBridge });
+      return textJson({ ...result, syncedWithBridge });
     },
   );
 
@@ -515,10 +627,10 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
   // 10. add_curved_arrow
   server.tool(
     "add_curved_arrow",
-    "Add a precision curved (cubic Bezier) or straight arrow with customizable tips, line style, and LaTeX label. Pass exact c1/c2 control points OR simply specify `bend` (cm perpendicular bow).",
+    "Add a precision curved (cubic Bezier) or straight arrow with customizable tips, line style, and LaTeX label. `start` and `end` accept either {x, y} coordinates or a component pinRef {componentId, pin}. Pass exact c1/c2 control points OR simply specify `bend` (cm perpendicular bow).",
     {
-      start: PointSchema,
-      end: PointSchema,
+      start: EndpointSchema.describe("Start coordinate {x, y} or pinRef {componentId, pin}"),
+      end: EndpointSchema.describe("End coordinate {x, y} or pinRef {componentId, pin}"),
       c1: PointSchema.optional(),
       c2: PointSchema.optional(),
       bend: z.number().optional().describe("Shorthand perpendicular bow in cm (+ bows left of start->end, - bows right)"),
@@ -533,19 +645,34 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
       labelT: z.number().min(0).max(1).optional().default(0.5),
     },
     async (args) => {
-      const { result: curve, syncedWithBridge } = await session.mutate((doc) => {
+      const { result, syncedWithBridge } = await session.mutate<
+        { error: string } | { curve: CurveArrowElement }
+      >((doc) => {
+        const resolvePt = (ep: PinRef | Point): Point | null => {
+          if (!("componentId" in ep)) return ep;
+          const p = resolvePinRef(doc, ep);
+          return p ? { x: p.x, y: p.y } : null;
+        };
+        const startPt = resolvePt(args.start as PinRef | Point);
+        const endPt = resolvePt(args.end as PinRef | Point);
+        if (!startPt || !endPt) {
+          return {
+            document: doc,
+            result: { error: "Could not resolve start or end pinRef for add_curved_arrow." },
+          };
+        }
         const isCurved =
           args.curved ?? Boolean(args.c1 || args.c2 || (args.bend !== undefined && args.bend !== 0));
         const computed = computeBendControlPoints(
-          args.start,
-          args.end,
+          startPt,
+          endPt,
           args.bend ?? (isCurved ? 0.6 : 0),
         );
         const created: CurveArrowElement = {
           id: uniqueElementId(doc, generateId("arr")),
           kind: "curve",
-          start: args.start,
-          end: args.end,
+          start: startPt,
+          end: endPt,
           c1: args.c1 ?? computed.c1,
           c2: args.c2 ?? computed.c2,
           curved: isCurved,
@@ -560,10 +687,10 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
         };
         return {
           document: { ...doc, elements: [...doc.elements, created] },
-          result: created,
+          result: { curve: created },
         };
       });
-      return textJson({ curve, syncedWithBridge });
+      return textJson({ ...result, syncedWithBridge });
     },
   );
 
@@ -621,19 +748,21 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
   // 12. add_text
   server.tool(
     "add_text",
-    "Add a LaTeX math or text annotation at (x, y) in TikZ cm.",
+    "Add a LaTeX math or text annotation at (x, y) in TikZ cm. Set `anchor: 'left'` to pin the left edge at x (ideal for titles and left-aligned callouts), `'center'` (default) to center at x, or `'right'` to pin the right edge at x.",
     {
       x: z.number(),
       y: z.number(),
       text: z.string().describe("Plain text or LaTeX math, e.g. '$V_{out} = -\\frac{R_f}{R_1} V_{in}$'"),
       fontSize: z.enum(["xs", "sm", "md", "lg", "xl"]).optional().default("md"),
-      align: z.enum(["left", "center", "right"]).optional().default("center"),
+      align: z.enum(["left", "center", "right"]).optional(),
+      anchor: z.enum(["left", "center", "right"]).optional().default("center"),
       rotation: z.number().optional(),
       color: z.string().optional(),
       framed: z.boolean().optional().default(false),
     },
     async (args) => {
       const { result: textEl, syncedWithBridge } = await session.mutate((doc) => {
+        const align = args.align ?? args.anchor;
         const created: TextElement = {
           id: uniqueElementId(doc, generateId("txt")),
           kind: "text",
@@ -641,7 +770,8 @@ export function createCircuitikzMcpServer(options: SessionOptions = {}) {
           y: roundCoord(args.y),
           text: args.text,
           fontSize: args.fontSize,
-          align: args.align,
+          align,
+          ...(args.anchor !== "center" ? { anchor: args.anchor } : {}),
           ...(args.rotation !== undefined ? { rotation: args.rotation } : {}),
           ...(args.color ? { color: args.color } : {}),
           ...(args.framed ? { framed: true } : {}),

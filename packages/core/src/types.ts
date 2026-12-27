@@ -217,6 +217,8 @@ export interface TextElement {
   text: string;
   fontSize?: "xs" | "sm" | "md" | "lg" | "xl";
   align?: "left" | "center" | "right";
+  /** Horizontal anchor at (x, y): "center" (default), "left" (TikZ anchor=west), or "right" (TikZ anchor=east). */
+  anchor?: "left" | "center" | "right";
   rotation?: number;
   color?: string;
   framed?: boolean;

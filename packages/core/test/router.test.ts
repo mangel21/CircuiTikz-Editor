@@ -87,6 +87,23 @@ describe("orthogonal routing", () => {
     expect(path.some((pt) => Math.abs(pt.y) >= 0.4)).toBe(true);
     orthogonal(path);
   });
+  it("routes tight opposing pins without hairpin overshoot and connects omnidirectional terminals directly", () => {
+    // Tight opposing vertical gap (< 0.5cm grid) like op-amp up pin to VCC
+    const path = routeOrthogonalWire(p(11.9167, 4.039), p(11.92, 4.5), p(0, 1), p(0, -1), { gridSize: 0.5 });
+    orthogonal(path);
+    expect(Math.max(...path.map((pt) => pt.y))).toBeLessThanOrEqual(4.5001);
+    expect(Math.min(...path.map((pt) => pt.y))).toBeGreaterThanOrEqual(4.0389);
+
+    // Omnidirectional terminal (ocirc) connects straight without looping around
+    const d = createEmptyDocument();
+    d.elements = [
+      { kind: "component", id: "m1", symbolId: "pfet", designator: "M1", x: 5.5, y: 4.5, rotation: 90 },
+      { kind: "component", id: "vout", symbolId: "ocirc", designator: "VOUT", x: 13.5, y: 4.5, rotation: 0 },
+    ];
+    const { wire } = connectPinsInDocument(d, { componentId: "M1", pin: "D" }, { componentId: "VOUT", pin: "in" });
+    expect(wire.points).toHaveLength(2);
+    expect(wire.points.every((pt) => pt.y === 4.5)).toBe(true);
+  });
 });
 
 describe("editing", () => {

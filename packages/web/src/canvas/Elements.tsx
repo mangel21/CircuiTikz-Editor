@@ -1,4 +1,5 @@
 import {
+  componentOptionOverlaySvg,
   getEffectiveStandard,
   getSymbol,
   getSymbolGraphic,
@@ -143,7 +144,9 @@ export const ComponentView = memo(function ComponentView({
         <g
           className="sym"
           {...(comp.strokeWidth ? { style: { "--sym-scale": comp.strokeWidth / DEFAULT_LINE_PT } as CSSProperties, "data-heavy": "" } : {})}
-          dangerouslySetInnerHTML={{ __html: g.svg }}
+          dangerouslySetInnerHTML={{
+            __html: frame ? g.svg : g.svg + componentOptionOverlaySvg(comp),
+          }}
         />
       </g>
       {frame && comp.voltage && <Voltage comp={comp} frame={frame} standard={effective} />}

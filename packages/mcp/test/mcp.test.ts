@@ -287,6 +287,40 @@ describe("MCP Server & Live Bridge", () => {
     );
     expect(val.diagnostics.some((d: { code: string }) => d.code === "BROKEN_PIN_REF")).toBe(false);
 
+    // placePin aligns VCC precisely to op-amp up pin, autoConnect wires cleanly, and coincident connect_pins avoids ZERO_LENGTH_WIRE
+    await client.callTool({ name: "new_schematic", arguments: { name: "PinAlign" } });
+    await client.callTool({ name: "add_component", arguments: { symbolId: "op_amp", x: 5, y: 3, designator: "U1" } });
+    const vccRes = parseJsonToolResult(
+      (await client.callTool({
+        name: "add_component",
+        arguments: {
+          symbolId: "vcc",
+          designator: "VCC",
+          placePin: { pin: "in", at: { componentId: "U1", pin: "up" }, dx: 0, dy: 0.6, autoConnect: true },
+        },
+      })) as never,
+    );
+    expect(vccRes.autoWire).toBeTruthy();
+    expect(vccRes.autoWire.points).toHaveLength(2);
+    expect(vccRes.autoWire.points[0].x).toBeCloseTo(vccRes.autoWire.points[1].x, 4);
+
+    // Coincident pins skip zero-length wire creation
+    await client.callTool({
+      name: "add_component",
+      arguments: { symbolId: "resistor", designator: "R1", x: 0, y: 0, span: 2 },
+    });
+    await client.callTool({
+      name: "add_component",
+      arguments: { symbolId: "resistor", designator: "R2", placePin: { pin: "a", at: { componentId: "R1", pin: "b" } }, span: 2 },
+    });
+    const coinRes = parseJsonToolResult(
+      (await client.callTool({
+        name: "connect_pins",
+        arguments: { from: { componentId: "R1", pin: "b" }, to: { componentId: "R2", pin: "a" } },
+      })) as never,
+    );
+    expect(coinRes.alreadyConnected).toBe(true);
+
     await client.close();
   });
 });

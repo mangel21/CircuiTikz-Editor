@@ -155,6 +155,12 @@ export function getElementBounds(doc: SchematicDocument, el: SchematicElement): 
         const half = Math.max(g.bodyHalfWidth ?? 0, (el.span ?? sym.defaultSpan ?? 2) / 2 / (el.scale || 1));
         x += 1 - half;
         w += 2 * (half - 1);
+      } else {
+        if (el.options?.bodydiode === true) w += 0.55;
+        if (el.options?.photo === true) {
+          x -= 0.35;
+          w += 0.35;
+        }
       }
       return boundsOf([
         ...corners(x, y, w, h).map((p) => transform(el, p.x, -p.y)),
@@ -186,9 +192,18 @@ export function getElementBounds(doc: SchematicDocument, el: SchematicElement): 
       if (el.kind === "text") {
         const lines = el.text.split(/\n|\\\\/),
           size = fontSizes[el.fontSize ?? "md"];
-        const w = Math.max(...lines.map((l) => l.length)) * size * 0.62 + 0.16,
+        const visibleLen = (s: string) =>
+          s
+            .replace(/\$/g, "")
+            .replace(/\\(?:left|right|big|Big|bigl|bigr|mathrm|text|operatorname|mathit|mathbf|frac|SI|qty)\b/g, "")
+            .replace(/\\([a-zA-Z]+)/g, "X")
+            .replace(/\\[,;: ]/g, " ")
+            .replace(/[{}]/g, "").length;
+        const w = Math.max(1, ...lines.map(visibleLen)) * size * 0.56 + 0.16,
           h = size * 1.3 * lines.length + 0.12;
-        pts = corners(-w / 2, -h / 2, w, h);
+        const anchor = el.anchor ?? "center";
+        const x0 = anchor === "left" ? 0 : anchor === "right" ? -w : -w / 2;
+        pts = corners(x0, -h / 2, w, h);
       } else if (el.shape === "polygon" && el.points) {
         pts = el.points.map((p) => ({ x: p.x - el.x, y: p.y - el.y }));
       } else if (el.shape === "ellipse" || el.shape === "circle") {

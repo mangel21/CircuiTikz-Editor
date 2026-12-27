@@ -283,6 +283,8 @@ export function importFromLatex(tex: string): LatexImportResult {
         "\\Large": "xl",
       };
       const align = value(o, "align");
+      const rawAnchor = value(o, "anchor");
+      const anchor = rawAnchor === "west" ? "left" : rawAnchor === "east" ? "right" : undefined;
       doc.elements.push({
         kind: "text",
         id: generateId("text"),
@@ -291,6 +293,7 @@ export function importFromLatex(tex: string): LatexImportResult {
         y,
         rotation,
         align: align === "left" || align === "right" ? align : "center",
+        ...(anchor ? { anchor } : {}),
         fontSize: sizes[value(o, "font") ?? ""] ?? "md",
         framed: o.includes("draw"),
         color: line(o).color,

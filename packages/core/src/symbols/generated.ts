@@ -526,7 +526,7 @@ export const GENERATED_SYMBOLS: readonly SymbolDefinition[] = [
           "label": "Port",
           "x": 0,
           "y": 0,
-          "dx": 1,
+          "dx": 0,
           "dy": 0
         }
       ]
@@ -562,7 +562,7 @@ export const GENERATED_SYMBOLS: readonly SymbolDefinition[] = [
           "label": "Node",
           "x": 0,
           "y": 0,
-          "dx": 1,
+          "dx": 0,
           "dy": 0
         }
       ]
@@ -2475,8 +2475,8 @@ export const GENERATED_SYMBOLS: readonly SymbolDefinition[] = [
           "label": "Gate",
           "x": 0.7,
           "y": 0.77,
-          "dx": 0.5,
-          "dy": -1
+          "dx": 0,
+          "dy": 1
         }
       ]
     }
@@ -2530,8 +2530,8 @@ export const GENERATED_SYMBOLS: readonly SymbolDefinition[] = [
           "label": "Gate",
           "x": 0.7,
           "y": 0.77,
-          "dx": 0.5,
-          "dy": -1
+          "dx": 0,
+          "dy": 1
         }
       ]
     }

@@ -41,13 +41,19 @@ const namedColors = new Set(
   ),
 );
 
+function looksLikeMath(s: string): boolean {
+  if (/[_^\\]/.test(s)) return true;
+  if (/^[A-Za-z]{2,}$/.test(s)) return false;
+  return /^[\w.+\-=/()]+$/.test(s);
+}
+
 function label(text?: string) {
   if (typeof text !== "string") return "";
   const s = text.trim();
   if (!s) return "";
   const escaped = s.replace(/(?<!\\)([%#])/g, "\\$1");
   if (escaped.includes("$") || /^\\(?:\(|\[|text|SI|qty|unit)/.test(escaped)) return escaped;
-  if (/[_^\\]/.test(escaped) || /^[\w.+\-=/()]+$/.test(escaped)) return "$" + escaped + "$";
+  if (looksLikeMath(escaped)) return "$" + escaped + "$";
   return escaped.replace(/(?<!\\)&/g, "\\&");
 }
 
@@ -143,7 +149,14 @@ export function exportToLatex(doc: SchematicDocument, options: LatexExportOption
         x: pos === "top-left" ? x : e.x,
         y: pos === "bottom" ? y : pos === "center" ? e.y : y + e.height,
       };
-      path += " node[anchor=" + anchor + ", text opacity=1] at " + xy(at) + " {" + label(e.label) + "}";
+      path +=
+        " node[anchor=" +
+        anchor +
+        ", font=\\small, inner sep=4pt, text opacity=1] at " +
+        xy(at) +
+        " {" +
+        label(e.label) +
+        "}";
     }
     lines.push("\\draw" + opts(o) + " " + path + ";");
   }
@@ -321,6 +334,8 @@ export function exportToLatex(doc: SchematicDocument, options: LatexExportOption
     }
     if (e.kind === "text") {
       const o = ["align=" + (e.align ?? "center"), "font=\\" + fonts[e.fontSize ?? "md"], ...line(e)];
+      if (e.anchor === "left") o.push("anchor=west");
+      else if (e.anchor === "right") o.push("anchor=east");
       if (e.framed) o.push("draw");
       if (e.rotation) o.push("rotate=" + n(e.rotation));
       lines.push(

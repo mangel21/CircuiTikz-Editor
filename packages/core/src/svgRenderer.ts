@@ -1,5 +1,6 @@
 import type {
   ArrowTip,
+  ComponentElement,
   CurrentAnnotation,
   Point,
   SchematicDocument,
@@ -58,17 +59,27 @@ const greek: Record<string, string> = {
   sqrt: "√",
   to: "→",
   parallel: "∥",
+  kilo: "k",
+  milli: "m",
+  micro: "μ",
+  nano: "n",
+  pico: "p",
+  mega: "M",
+  giga: "G",
+  ohm: "Ω",
+  volt: "V",
+  ampere: "A",
+  farad: "F",
+  henry: "H",
+  hertz: "Hz",
+  watt: "W",
+  second: "s",
+  percent: "%",
 };
-function plain(s: string) {
-  return s
-    .replace(/\$/g, "")
-    .replace(/\\(?:mathrm|text|operatorname|mathit|mathbf)\b/g, "")
-    .replace(/\\([a-zA-Z]+)/g, (_, k) => greek[k] ?? k)
-    .replace(/\\[,;: ]/g, " ")
-    .replace(/_({[0-9]+}|\d)/g, (_, v: string) => v.replace(/[0-9]/g, (k) => "₀₁₂₃₄₅₆₇₈₉"[Number(k)]!))
-    .replace(/\^({[0-9]+}|\d)/g, (_, v: string) => v.replace(/[0-9]/g, (k) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(k)]!))
-    .replace(/[{}_]/g, "");
-}
+
+const SUB_DIGITS = "₀₁₂₃₄₅₆₇₈₉";
+const SUP_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+
 function xml(s: string) {
   return s
     .replace(/&/g, "&amp;")
@@ -77,6 +88,160 @@ function xml(s: string) {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
 }
+
+function readBalancedGroup(s: string, start: number): { content: string; end: number } | null {
+  if (s[start] !== "{") return null;
+  let depth = 0;
+  for (let i = start; i < s.length; i++) {
+    if (s[i] === "\\" && i + 1 < s.length) {
+      i++;
+      continue;
+    }
+    if (s[i] === "{") depth++;
+    else if (s[i] === "}") {
+      depth--;
+      if (depth === 0) return { content: s.slice(start + 1, i), end: i + 1 };
+    }
+  }
+  return null;
+}
+
+function preprocessTex(raw: string): string {
+  let s = raw
+    .replace(/\$/g, "")
+    .replace(/\\(?:left|right|bigl|bigr|Bigl|Bigr|big|Big|displaystyle|textstyle)\b\s*/g, "")
+    .replace(/\\([%&#])/g, "$1")
+    .replace(/\\!/g, "")
+    .replace(/\\[,;: ]/g, " ");
+
+  // Expand \frac{A}{B}, \SI{val}{unit}, \qty{val}{unit}, \text{...}, \mathrm{...}
+  let guard = 0;
+  while (guard++ < 30) {
+    const m = s.match(/\\(frac|SI|qty|text|mathrm|operatorname|mathit|mathbf)\s*\{/);
+    if (!m || m.index === undefined) break;
+    const cmd = m[1]!;
+    const brace1 = s.indexOf("{", m.index);
+    const g1 = readBalancedGroup(s, brace1);
+    if (!g1) break;
+    // Preserve word boundary if a preceding TeX command like `\mu` immediately precedes `\text{F}`
+    const before = s.slice(0, m.index);
+    const sep = /\\[a-zA-Z]+$/.test(before) ? " " : "";
+    if (cmd === "frac" || cmd === "SI" || cmd === "qty") {
+      let nextIdx = g1.end;
+      while (nextIdx < s.length && /\s/.test(s[nextIdx]!)) nextIdx++;
+      const g2 = readBalancedGroup(s, nextIdx);
+      if (!g2) break;
+      if (cmd === "frac") {
+        const a = g1.content.trim();
+        const b = g2.content.trim();
+        const wrap = (t: string) => (/[+\-\s]/.test(t) ? `(${t})` : t);
+        s = before + sep + `${wrap(a)}/${wrap(b)}` + s.slice(g2.end);
+      } else {
+        const unit = g2.content.replace(/\\([a-zA-Z]+)/g, (_, k: string) => greek[k] ?? k).replace(/\s+/g, "");
+        s = before + sep + `${g1.content} ${unit}` + s.slice(g2.end);
+      }
+    } else {
+      s = before + sep + g1.content + s.slice(g1.end);
+    }
+  }
+
+  return s
+    .replace(/\\([a-zA-Z]+)\s?/g, (full, k: string) =>
+      k in greek ? greek[k]! : full.endsWith(" ") ? k + " " : k,
+    );
+}
+
+interface TextRun {
+  text: string;
+  script: "normal" | "sub" | "sup";
+}
+
+function parseMathRuns(raw: string): TextRun[] {
+  const s = preprocessTex(raw);
+  const runs: TextRun[] = [];
+  const push = (text: string, script: TextRun["script"]) => {
+    if (!text) return;
+    const last = runs.at(-1);
+    if (last && last.script === script) last.text += text;
+    else runs.push({ text, script });
+  };
+
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i]!;
+    if ((ch === "_" || ch === "^") && i + 1 < s.length) {
+      const script = ch === "_" ? "sub" : "sup";
+      let content = "";
+      let next = i + 1;
+      if (s[next] === "{") {
+        const g = readBalancedGroup(s, next);
+        if (g) {
+          content = g.content.replace(/[{}]/g, "");
+          next = g.end;
+        }
+      } else {
+        content = s[next]!;
+        next = i + 2;
+      }
+      if (/^[0-9]+$/.test(content)) {
+        const table = script === "sub" ? SUB_DIGITS : SUP_DIGITS;
+        push(
+          content.replace(/[0-9]/g, (d) => table[Number(d)]!),
+          "normal",
+        );
+      } else {
+        push(content, script);
+      }
+      i = next;
+    } else if (ch === "{" || ch === "}") {
+      i++;
+    } else {
+      push(ch, "normal");
+      i++;
+    }
+  }
+  return runs;
+}
+
+function visibleWidthFactor(runs: TextRun[]): number {
+  let total = 0;
+  for (const r of runs) {
+    total += r.text.length * (r.script === "normal" ? 1 : 0.72);
+  }
+  return total;
+}
+
+/**
+ * Renders optional CircuiTikZ visual modifiers (`bodydiode`, `photo`, `bulk`)
+ * in the component's local SVG y-down coordinate system so SVG previews, exports,
+ * and the web canvas match real pdflatex output.
+ */
+export function componentOptionOverlaySvg(comp: Pick<ComponentElement, "symbolId" | "options">): string {
+  const opts = comp.options;
+  if (!opts) return "";
+  const parts: string[] = [];
+  if (opts.bodydiode === true) {
+    parts.push(
+      '<path d="M0 -0.46H0.42V-0.11M0.42 0.11V0.46H0M0.31 -0.11H0.53" stroke="currentColor" stroke-width="0.016" fill="none"/>',
+      '<path d="M0.32 0.11L0.42 -0.11L0.52 0.11Z" fill="none" stroke="currentColor" stroke-width="0.016"/>',
+      '<circle cx="0" cy="-0.46" r="0.042" fill="currentColor" stroke="none"/>',
+      '<circle cx="0" cy="0.46" r="0.042" fill="currentColor" stroke="none"/>',
+    );
+  }
+  if (opts.photo === true) {
+    parts.push(
+      '<path d="M-0.98 -0.22L-0.58 -0.04M-0.98 0.04L-0.58 0.22" stroke="currentColor" stroke-width="0.016" fill="none"/>',
+      '<path d="M-0.69 -0.14L-0.54 -0.02L-0.72 -0.03Z M-0.69 0.12L-0.54 0.24L-0.72 0.23Z" fill="currentColor" stroke="none"/>',
+    );
+  }
+  if (opts.bulk === true) {
+    parts.push(
+      '<path d="M0 0H0.46" stroke="currentColor" stroke-width="0.016" fill="none"/>',
+    );
+  }
+  return parts.join("");
+}
+
 const f = (x: number) => roundCoord(x, 6);
 const xy = (p: Point) => `${f(p.x)},${f(-p.y)}`;
 const shift = (p: Point, dx: number, dy: number) => ({ x: p.x + dx, y: p.y + dy });
@@ -112,32 +277,52 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
   const colorOf = (e: { color?: string }) => e.color ?? ink;
 
   function text(p: Point, raw: string, color: string, size = 0.32, anchor = "middle", rotation = 0) {
-    const lines = raw.split(/\n|\\\\/).map(plain);
-    const w = Math.max(...lines.map((s) => s.length)) * size * 0.62,
-      h = lines.length * size * 1.25;
+    const rawLines = raw.split(/\n|\\\\/);
+    const parsedLines = rawLines.map(parseMathRuns);
+    const w = Math.max(0.5, ...parsedLines.map(visibleWidthFactor)) * size * 0.58,
+      h = parsedLines.length * size * 1.25;
     const left = anchor === "start" ? 0 : anchor === "end" ? -w : -w / 2;
     labels.push(shift(p, left, -h / 2), shift(p, left + w, h / 2));
     const transform = rotation ? ` transform="rotate(${-rotation} ${xy(p)})"` : "";
+    const subSize = f(size * 0.72);
+    const lineEls = parsedLines
+      .map((runs, i) => {
+        const baseY = -p.y + size * 0.34 + (i - (parsedLines.length - 1) / 2) * size * 1.25;
+        if (runs.length === 0) return "";
+        // Keep one outer <tspan x y> per line on the alphabetic baseline and use relative `dy`
+        // for sub/superscripts so all renderers (including resvg) keep exact baseline alignment.
+        let curOffset = 0;
+        const inner = runs
+          .map((run) => {
+            const targetOffset =
+              run.script === "sub" ? size * 0.22 : run.script === "sup" ? -size * 0.32 : 0;
+            const dy = roundCoord(targetOffset - curOffset, 6);
+            curOffset = targetOffset;
+            const dyAttr = dy !== 0 ? ` dy="${f(dy)}"` : "";
+            const fsAttr = run.script === "normal" ? "" : ` font-size="${subSize}"`;
+            return dyAttr || fsAttr
+              ? `<tspan${dyAttr}${fsAttr}>${xml(run.text)}</tspan>`
+              : xml(run.text);
+          })
+          .join("");
+        return `<tspan x="${f(p.x)}" y="${f(baseY)}">${inner}</tspan>`;
+      })
+      .join("");
     paths.push(
-      `<text x="${f(p.x)}" y="${f(-p.y)}"${transform} fill="${xml(color)}" stroke="none" text-anchor="${anchor}" dominant-baseline="central" font-size="${size}">` +
-        lines
-          .map(
-            (str, i) =>
-              `<tspan x="${f(p.x)}" y="${f(-p.y + (i - (lines.length - 1) / 2) * size * 1.25)}">${xml(str)}</tspan>`,
-          )
-          .join("") +
-        "</text>",
+      `<text x="${f(p.x)}" y="${f(-p.y + size * 0.34)}"${transform} fill="${xml(color)}" stroke="none" text-anchor="${anchor}" font-size="${size}">${lineEls}</text>`,
     );
   }
+
   function offsetLabel(p: Point, raw: string, color: string, position = "above", gap = 0.28) {
     const dx = position === "left" ? -gap : position === "right" ? gap : 0;
     const dy = position === "above" ? gap : position === "below" ? -gap : 0;
     text(shift(p, dx, dy), raw, color, 0.32, dx < 0 ? "end" : dx > 0 ? "start" : "middle");
   }
-  const markerIds = new Map<string, string>();
-  function drawArrowTip(tip: ArrowTip, at: Point, tangent: Point, color: string, where: "start" | "end") {
-    if (tip === "none") return "";
+
+  function drawArrowTip(tip: ArrowTip, at: Point, tangent: Point, color: string) {
+    if (tip === "none") return;
     const len = Math.hypot(tangent.x, tangent.y);
+    if (len <= 1e-6) return;
     // SVG is y-down, TikZ is y-up -> angle in SVG coords is atan2(-ty, tx)
     const angleDeg = roundCoord((Math.atan2(-tangent.y, tangent.x) * 180) / Math.PI, 3);
     const s = 0.019;
@@ -148,27 +333,12 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
       bar: `<path d="M0 -5V5" fill="none" stroke="${xml(color)}" stroke-width="1.5"/>`,
       dot: `<circle cx="0" cy="0" r="3.6" fill="${xml(color)}" stroke="none"/>`,
     }[tip];
-    if (!shape) return "";
-    const key = tip + ":" + color;
-    let id = markerIds.get(key);
-    if (!id) {
-      id = "ct-" + tip + "-" + markerIds.size;
-      if (!markerIds.size)
-        defs.push(
-          "<style>@supports (marker-end: url(#ct-tip)) { .ct-tip-fallback { display:none } }</style>",
-        );
-      defs.push(
-        `<marker id="${id}" markerUnits="userSpaceOnUse" markerWidth=".19" markerHeight=".19" viewBox="-10 -5 10 10" refX="0" refY="0" orient="auto-start-reverse" overflow="visible">${shape}</marker>`,
-      );
-      markerIds.set(key, id);
-    }
-    // Keep an explicit tip for PDF converters that ignore SVG markers and CSS feature queries.
-    if (len > 1e-6)
-      paths.push(
-        `<g class="ct-tip-fallback" data-arrow-tip="${xml(tip)}" transform="translate(${xy(at)}) rotate(${angleDeg}) scale(${f(s)})">${shape}</g>`,
-      );
-    return ` marker-${where}="url(#${id})"`;
+    if (!shape) return;
+    paths.push(
+      `<g data-arrow-tip="${xml(tip)}" transform="translate(${xy(at)}) rotate(${angleDeg}) scale(${f(s)})">${shape}</g>`,
+    );
   }
+
   function pole(p: Point, kind: string | undefined, color: string) {
     if (!kind || kind === "none") return;
     poles.push(p);
@@ -177,6 +347,7 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
       `<circle cx="${f(p.x)}" cy="${f(-p.y)}" r="${open ? 0.064 : 0.055}" fill="${xml(open ? paper : color)}" stroke="${xml(color)}" stroke-width=".017"/>`,
     );
   }
+
   function measure(a: Point, b: Point, ann: CurrentAnnotation, color: string, voltage = false) {
     const len = distance(a, b);
     if (!len) return;
@@ -186,14 +357,14 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
     const gap = voltage ? 0.82 : 0;
     const from = shift(interp(a, b, voltage ? 0.15 : 0.19), nx * gap, ny * gap);
     const to = shift(interp(a, b, voltage ? 0.85 : 0.65), nx * gap, ny * gap);
-    const marker =
-      ann.direction === "<"
-        ? drawArrowTip("stealth", from, { x: from.x - to.x, y: from.y - to.y }, color, "start")
-        : drawArrowTip("stealth", to, { x: to.x - from.x, y: to.y - from.y }, color, "end");
-    paths.push(`<path d="M${xy(from)}L${xy(to)}" stroke="${xml(color)}" stroke-width=".019"${marker}/>`);
+    paths.push(`<path d="M${xy(from)}L${xy(to)}" stroke="${xml(color)}" stroke-width=".019"/>`);
+    if (ann.direction === "<")
+      drawArrowTip("stealth", from, { x: from.x - to.x, y: from.y - to.y }, color);
+    else drawArrowTip("stealth", to, { x: to.x - from.x, y: to.y - from.y }, color);
     const p = shift(interp(from, to, 0.5), nx * 0.26, ny * 0.26);
     text(p, ann.label, color, 0.29, Math.abs(nx) > 0.7 ? (nx < 0 ? "end" : "start") : "middle");
   }
+
   for (const s of doc.elements) {
     if (s.kind !== "shape") continue;
     const color = colorOf(s);
@@ -223,7 +394,7 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
       text(
         shift(
           s,
-          left ? 0.14 - s.width / 2 : 0,
+          left ? 0.16 - s.width / 2 : 0,
           s.labelPos === "bottom"
             ? 0.27 - s.height / 2
             : left || s.labelPos === "top"
@@ -232,12 +403,13 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
         ),
         s.label,
         color,
-        0.3,
+        0.28,
         left ? "start" : "middle",
       );
     }
     paths.push("</g>");
   }
+
   const wires = doc.elements.filter((w): w is WireElement => w.kind === "wire");
   for (const w of wires) {
     const pts = resolveWireVertices(doc, w),
@@ -268,6 +440,7 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
       bipole = sym.placement === "bipole";
     const half = (c.span ?? sym.defaultSpan ?? 2) / 2,
       body = (g.bodyHalfWidth ?? 0) * scale;
+    const optOverlay = bipole ? "" : componentOptionOverlaySvg(c);
     paths.push(
       `<g data-symbol="${xml(sym.id)}" color="${xml(color)}" transform="translate(${xy(c)}) rotate(${-c.rotation}) scale(${c.mirrorX ? -1 : 1} ${c.mirrorY ? -1 : 1})">`,
     );
@@ -276,7 +449,7 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
         `<path d="M${-half} 0H${-body}M${body} 0H${half}" stroke="currentColor" stroke-width="${width(c.strokeWidth)}"/>`,
       );
     paths.push(
-      `<g transform="scale(${scale})">${g.svg.replaceAll("var(--canvas-bg, #0b0b0c)", xml(paper))}</g></g>`,
+      `<g transform="scale(${scale})">${g.svg.replaceAll("var(--canvas-bg, #0b0b0c)", xml(paper))}${optOverlay}</g></g>`,
     );
     const bounds = getElementBounds(doc, c);
     const vertical = Math.abs(Math.sin((c.rotation * Math.PI) / 180)) > 0.707;
@@ -284,17 +457,25 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
     const bottom = bipole ? Math.max(0.56, c.y - bounds.minY + 0.22) : c.y - bounds.minY + 0.24;
     const pos = c.labelPos && c.labelPos !== "auto" ? c.labelPos : bipole && vertical ? "right" : "top";
     const caption = (raw: string, side: string) => {
-      const dx = side === "left" ? bounds.minX - c.x - 0.12 : side === "right" ? bounds.maxX - c.x + 0.12 : 0;
+      const dx = side === "left" ? bounds.minX - c.x - 0.14 : side === "right" ? bounds.maxX - c.x + 0.14 : 0;
       const dy = side === "top" ? top : side === "bottom" ? -bottom : 0;
       text(shift(c, dx, dy), raw, color, 0.32, dx < 0 ? "end" : dx > 0 ? "start" : "middle");
     };
     if (c.label) caption(c.label, pos);
-    else if (sym.category !== "grounds") caption(c.designator, pos);
-    if (c.value)
-      caption(
-        c.value,
-        pos === "top" ? "bottom" : pos === "bottom" ? "top" : pos === "right" ? "left" : "right",
-      );
+    if (c.value) {
+      const valSide = bipole
+        ? pos === "top"
+          ? "bottom"
+          : pos === "bottom"
+            ? "top"
+            : pos === "right"
+              ? "left"
+              : "right"
+        : pos === "bottom"
+          ? "top"
+          : "bottom";
+      caption(c.value, valSide);
+    }
     if (bipole) {
       const a = pins.find((p) => p.pin === "a")!,
         b = pins.find((p) => p.pin === "b")!;
@@ -314,6 +495,7 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
   for (const e of doc.elements) if (e.kind === "junction") pole(e, e.filled === false ? "o" : "*", ink);
   for (const p of computeAutoJunctions(doc))
     if (!poles.some((q) => distance(p, q) <= 0.02)) pole(p, "*", ink);
+
   for (const e of doc.elements) {
     if (e.kind !== "curve") continue;
     const color = colorOf(e),
@@ -325,11 +507,11 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
     const t1 = e.curved
       ? evaluateCubicBezierTangent(e.start, e.c1, e.c2, e.end, 1)
       : { x: e.end.x - e.start.x, y: e.end.y - e.start.y };
-    const startMarker = drawArrowTip(e.startArrow, e.start, { x: -t0.x, y: -t0.y }, color, "start");
-    const endMarker = drawArrowTip(e.endArrow, e.end, t1, color, "end");
     paths.push(
-      `<path d="M${xy(e.start)}${segment}${xy(e.end)}" stroke="${xml(color)}" stroke-width="${width(e.strokeWidth)}"${dash(e.style)}${startMarker}${endMarker}/>`,
+      `<path d="M${xy(e.start)}${segment}${xy(e.end)}" stroke="${xml(color)}" stroke-width="${width(e.strokeWidth)}"${dash(e.style)}/>`,
     );
+    drawArrowTip(e.startArrow, e.start, { x: -t0.x, y: -t0.y }, color);
+    drawArrowTip(e.endArrow, e.end, t1, color);
     if (e.label)
       offsetLabel(
         e.curved ? evaluateCubicBezier(e.start, e.c1, e.c2, e.end, t) : interp(e.start, e.end, t),
@@ -338,26 +520,26 @@ export function renderSchematicToSvg(doc: SchematicDocument, options: SvgRenderO
         e.labelPos,
       );
   }
+
   for (const e of doc.elements) {
     if (e.kind !== "text") continue;
     const color = colorOf(e),
       size = fontSizes[e.fontSize ?? "md"];
-    const w = Math.max(...e.text.split(/\n|\\\\/).map((s) => plain(s).length)) * size * 0.62;
-    const h = e.text.split(/\n|\\\\/).length * size * 1.3;
+    const parsedLines = e.text.split(/\n|\\\\/).map(parseMathRuns);
+    const w = Math.max(0.5, ...parsedLines.map(visibleWidthFactor)) * size * 0.58;
+    const h = parsedLines.length * size * 1.3;
+    const boxAnchor = e.anchor ?? "center";
+    const boxX0 = boxAnchor === "left" ? e.x : boxAnchor === "right" ? e.x - w : e.x - w / 2;
     paths.push(`<g transform="rotate(${-(e.rotation ?? 0)} ${xy(e)})">`);
     if (e.framed)
       paths.push(
-        `<rect x="${e.x - w / 2 - 0.1}" y="${-e.y - h / 2 - 0.06}" width="${w + 0.2}" height="${h + 0.12}" stroke="${xml(color)}" stroke-width=".015"/>`,
+        `<rect x="${f(boxX0 - 0.14)}" y="${f(-e.y - h / 2 - 0.08)}" width="${f(w + 0.28)}" height="${f(h + 0.16)}" stroke="${xml(color)}" stroke-width=".015"/>`,
       );
-    const left = e.align === "left",
-      right = e.align === "right";
-    text(
-      shift(e, left ? -w / 2 : right ? w / 2 : 0, 0),
-      e.text,
-      color,
-      size,
-      left ? "start" : right ? "end" : "middle",
-    );
+    const textAlign = e.align ?? (boxAnchor === "center" ? "center" : boxAnchor);
+    const svgAnchor = textAlign === "left" ? "start" : textAlign === "right" ? "end" : "middle";
+    const textX =
+      textAlign === "left" ? boxX0 : textAlign === "right" ? boxX0 + w : boxX0 + w / 2;
+    text({ x: textX, y: e.y }, e.text, color, size, svgAnchor);
     paths.push("</g>");
   }
 

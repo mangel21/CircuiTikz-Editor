@@ -329,6 +329,9 @@ export function normalizeSchematicDocument(
           ...(ALIGNS.has(e.align as NonNullable<TextElement["align"]>)
             ? { align: e.align as TextElement["align"] }
             : {}),
+          ...(ALIGNS.has(e.anchor as NonNullable<TextElement["anchor"]>)
+            ? { anchor: e.anchor as TextElement["anchor"] }
+            : {}),
           ...(typeof e.rotation === "number" && Number.isFinite(e.rotation) ? { rotation: e.rotation } : {}),
           ...(safeColor(e.color) ? { color: safeColor(e.color) } : {}),
           ...(e.framed === true ? { framed: true } : {}),
@@ -424,8 +427,12 @@ export function validateSchematic(doc: SchematicDocument): Diagnostic[] {
       });
     }
   }
+  const photoCompIds = new Set(
+    components.filter((c) => c.options?.photo === true).map((c) => c.id),
+  );
   for (const p of pins) {
     if (["bulk", "up", "down"].includes(p.pin)) continue;
+    if (p.pin === "B" && photoCompIds.has(p.componentId)) continue;
     if (
       pins.some((q) => q.componentId !== p.componentId && distance(p, q) <= 0.05) ||
       findNearestWirePoint(doc, p, 0.05)

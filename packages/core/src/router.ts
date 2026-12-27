@@ -99,8 +99,10 @@ export function routeOrthogonalWire(
     const outer = forward(start, end, s) > 0 ? b : a;
     Object.assign(outer, stub(outer, s));
   }
-  const xs = new Set([snapValue((start.x + end.x) / 2, grid), a.x, b.x]);
-  const ys = new Set([snapValue((start.y + end.y) / 2, grid), a.y, b.y]);
+  const midX = roundCoord((start.x + end.x) / 2, 8);
+  const midY = roundCoord((start.y + end.y) / 2, 8);
+  const xs = new Set([snapValue(midX, grid), midX, a.x, b.x]);
+  const ys = new Set([snapValue(midY, grid), midY, a.y, b.y]);
   for (const box of obstacles) {
     xs.add(snapOut(box.minX - 0.05, -1));
     xs.add(snapOut(box.maxX + 0.05, 1));
@@ -118,6 +120,13 @@ export function routeOrthogonalWire(
     const pts = simplifyPolyline(path, 1e-9);
     if (pts.length < 2) return;
     let cost = (pts.length - 2) * 0.3;
+    if (grid > 0 && pts.length >= 4) {
+      const m = pts[1]!;
+      const offX = Math.abs(m.x / grid - Math.round(m.x / grid)) > 1e-4;
+      const offY = Math.abs(m.y / grid - Math.round(m.y / grid)) > 1e-4;
+      if (offX && offY) cost += 0.02;
+      else if (offX || offY) cost += 0.01;
+    }
     function exitCost(pin: Point, adjacent: Point, other: Point, dir?: Point) {
       if (!dir) return 0;
       const length = forward(pin, adjacent, dir);

@@ -58,6 +58,7 @@ const ShapeLabels = memo(function ShapeLabels(p: { el: ShapeElement; editing: Ed
 
 const TextLabel = memo(function TextLabel({ el, editing }: { el: TextElement; editing: Editing }) {
   if (editing) return null;
+  const tx = el.anchor === "left" ? "0%" : el.anchor === "right" ? "-100%" : "-50%";
   return (
     <div
       className="lbl lbl-text"
@@ -68,8 +69,8 @@ const TextLabel = memo(function TextLabel({ el, editing }: { el: TextElement; ed
       style={{
         left: px(el.x),
         top: px(-el.y),
-        transform: `translate(-50%, -50%) rotate(${-(el.rotation ?? 0)}deg)`,
-        textAlign: el.align ?? "center",
+        transform: `translate(${tx}, -50%) rotate(${-(el.rotation ?? 0)}deg)`,
+        textAlign: el.align ?? (el.anchor === "left" || el.anchor === "right" ? el.anchor : "center"),
         color: inkColor(el.color),
       }}
       dangerouslySetInnerHTML={{ __html: texToHtml(el.text) }}

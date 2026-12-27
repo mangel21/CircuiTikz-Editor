@@ -8,9 +8,11 @@ const escapeHtml = (s: string) =>
 const tex = (source: string) =>
   katex.renderToString(source, { throwOnError: false, strict: "ignore", output: "html", errorColor: "currentColor" });
 
-/** Mirrors the exporter's rule for bare text: `R_1` or `10k` is math, "Bias network" is prose. */
+/** Mirrors the exporter's rule for bare text: `R_1` or `10k` is math, "Bias network" or "Load" is prose. */
 function looksLikeMath(s: string): boolean {
-  return /[_^\\]/.test(s) || /^[\w.+\-=/()]+$/.test(s);
+  if (/[_^\\]/.test(s)) return true;
+  if (/^[A-Za-z]{2,}$/.test(s)) return false;
+  return /^[\w.+\-=/()]+$/.test(s);
 }
 
 /** LaTeX-ish text to HTML: `$...$` runs become math, the rest stays as text. */

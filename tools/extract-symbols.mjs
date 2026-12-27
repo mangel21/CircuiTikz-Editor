@@ -115,12 +115,12 @@ const SYMBOL_SPECS = [
   {
     id: "ocirc", name: "Open Terminal", nameEs: "Terminal abierto", category: "grounds", placement: "node", prefix: "P",
     tikzAmerican: "ocirc", keywords: ["ocirc", "port", "terminal", "open", "borna"],
-    anchors: [{ id: "in", tikz: "", label: "Port", dx: 1, dy: 0 }],
+    anchors: [{ id: "in", tikz: "", label: "Port", dx: 0, dy: 0 }],
   },
   {
     id: "circ", name: "Closed Terminal", nameEs: "Nodo cerrado", category: "grounds", placement: "node", prefix: "N",
     tikzAmerican: "circ", keywords: ["circ", "dot", "node", "junction", "nodo"],
-    anchors: [{ id: "in", tikz: "", label: "Node", dx: 1, dy: 0 }],
+    anchors: [{ id: "in", tikz: "", label: "Node", dx: 0, dy: 0 }],
   },
   {
     id: "inputarrow", name: "Input Arrow", nameEs: "Flecha de entrada", category: "grounds", placement: "node", prefix: "IN",
@@ -304,13 +304,13 @@ const SYMBOL_SPECS = [
   {
     id: "thyristor", name: "Thyristor (SCR)", nameEs: "Tiristor (SCR)", category: "diodes", placement: "bipole", prefix: "SCR",
     tikzAmerican: "Ty",
-    extraAnchors: [{ id: "G", tikz: "G", label: "Gate", dx: 0.5, dy: -1 }],
+    extraAnchors: [{ id: "G", tikz: "G", label: "Gate", dx: 0, dy: 1 }],
     keywords: ["thyristor", "scr", "power", "tiristor"],
   },
   {
     id: "triac", name: "TRIAC", nameEs: "TRIAC", category: "diodes", placement: "bipole", prefix: "TR",
     tikzAmerican: "Tr",
-    extraAnchors: [{ id: "G", tikz: "G", label: "Gate", dx: 0.5, dy: -1 }],
+    extraAnchors: [{ id: "G", tikz: "G", label: "Gate", dx: 0, dy: 1 }],
     keywords: ["triac", "ac", "power", "dimmer"],
   },
   {

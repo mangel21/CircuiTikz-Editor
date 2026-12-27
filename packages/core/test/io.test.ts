@@ -200,7 +200,7 @@ describe("CircuiTikZ", () => {
     });
     expect(es.filter((e) => e.kind === "shape").map((e) => e.shape)).toEqual(["rect", "polygon", "ellipse"]);
     expect(es.find((e) => e.kind === "shape")).toMatchObject({
-      label: "$Stage$",
+      label: "Stage",
       fillOpacity: 0.2,
       cornerRadius: 0.1,
     });
@@ -294,7 +294,33 @@ describe("CircuiTikZ", () => {
 
     const d = createEmptyDocument();
     d.elements.push({ kind: "text", id: "t1", x: 0, y: 0, text: "V_1 (50%)" });
-    expect(exportToLatex(d)).toContain("50\\%");
+    d.elements.push({ kind: "text", id: "t2", x: 1, y: 2, text: "Controller", anchor: "left" });
+    const tex = exportToLatex(d);
+    expect(tex).toContain("50\\%");
+    expect(tex).toContain("anchor=west");
+    expect(tex).toContain("{Controller}");
+    expect(tex).not.toContain("{$Controller$}");
+    const reText = importFromLatex(tex);
+    expect(reText.document.elements.find((e) => e.kind === "text" && e.text === "Controller")).toMatchObject({
+      anchor: "left",
+    });
+
+    // SVG formats fractions, units & subscripts cleanly without leaking macro names or splitting text chunks
+    d.elements.push({
+      kind: "text",
+      id: "t3",
+      x: 0,
+      y: -1,
+      text: "$V_{\\text{out}} = V_{\\text{ref}}\\left(1 + \\frac{R_1}{R_2}\\right),\\;10\\,\\mu\\text{F}$",
+    });
+    const svg = renderSchematicToSvg(d);
+    expect(svg).not.toContain("frac");
+    expect(svg).not.toContain("left(");
+    expect(svg).not.toContain("muF");
+    expect(svg).toContain("R₁/R₂");
+    expect(svg).toContain("μF");
+    expect(svg).toContain(">out</tspan>");
+    expect(svg).toContain("dy=");
   });
 });
 
@@ -310,8 +336,6 @@ describe("SVG", () => {
     const svg = renderSchematicToSvg(d, { theme, showGrid: true });
     expect(svg).toContain('fill="' + bg + '"');
     expect(svg.includes('id="ct-grid"')).toBe(theme !== "transparent");
-    expect(svg).toContain("<marker ");
-    expect(svg).toContain('marker-end="url(#ct-open-');
     for (const part of [
       "R₁",
       "Ω",
