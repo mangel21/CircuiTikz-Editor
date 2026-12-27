@@ -1,0 +1,27 @@
+{
+  "name": "circuitikz-editor-monorepo",
+  "private": true,
+  "version": "2.0.0",
+  "description": "Fast visual schematic editor and MCP server for LaTeX CircuiTikZ.",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm -w @circuitikz-editor/web run dev",
+    "build": "npm -w @circuitikz-editor/core run build && npm -w @circuitikz-editor/web run build && npm -w @circuitikz-editor/mcp run build",
+    "build:web": "npm -w @circuitikz-editor/core run build && npm -w @circuitikz-editor/web run build",
+    "test": "vitest run",
+    "typecheck": "npm -w @circuitikz-editor/core run build && npm -w @circuitikz-editor/core run typecheck && npm -w @circuitikz-editor/web run typecheck && npm -w @circuitikz-editor/mcp run typecheck",
+    "extract:symbols": "node tools/extract-symbols.mjs",
+    "mcp": "npm -w @circuitikz-editor/mcp run start",
+    "serve": "npm -w @circuitikz-editor/mcp run serve"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.4"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

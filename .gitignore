@@ -1,6 +1,19 @@
+# Dependencies
+node_modules/
+
+# Builds
+dist/
+packages/*/dist/
+packages/*/*.tsbuildinfo
+
+# Logs & local state
+*.log
 .DS_Store
 Thumbs.db
-*.aux
-*.log
-*.fls
-*.fdb_latexmk
+.env
+.env.local
+.circuitikz-session.json
+
+# Temp artifacts
+tmp/
+.tmp/

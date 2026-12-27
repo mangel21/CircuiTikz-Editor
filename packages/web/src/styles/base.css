@@ -1,0 +1,51 @@
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 13px/1.45 var(--font);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+}
+::selection { background: var(--paper); color: var(--ink); }
+input, textarea { user-select: text; caret-color: var(--fg); }
+button, input, textarea { font: inherit; color: inherit; font-variant-numeric: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+button:disabled { cursor: default; }
+p, h2, h3, dl, dd, ul { margin: 0; padding: 0; }
+ul { list-style: none; }
+h2, h3 { font-weight: 600; }
+i { font-style: normal; }
+hr { height: 1px; margin: 4px 0; border: 0; background: var(--line-2); }
+code { font-family: var(--font-mono); }
+kbd { font: 400 11px/1 var(--font-mono); color: var(--fg-3); white-space: nowrap; }
+svg { flex: none; }
+
+:focus { outline: none; }
+:focus-visible { outline: 1px solid var(--paper); outline-offset: 2px; }
+
+* { scrollbar-width: auto; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line-2); border: 3px solid var(--panel); border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: var(--line-3); }
+::-webkit-scrollbar-corner { background: transparent; }
+
+.spacer { flex: 1; }
+.tone-ok { color: var(--ok); }
+.tone-err { color: var(--err); }
+.tone-warn { color: var(--warn); }
+
+/* KaTeX defaults to 1.21em; labels are already set at TeX's own size. */
+.katex { font-size: 1em; line-height: 1.2; }
+
+/* Extracted drawings: a filled path loses its paint when TeX relied on the default black. */
+.sym path[fill="none"]:not([stroke]) { fill: currentColor; }
+/* Greys used by TeX as "light ink" follow the theme. */
+.sym path[fill="#bfbfbf"] { fill: var(--line-3); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}

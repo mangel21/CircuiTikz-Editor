@@ -1,0 +1,100 @@
+.canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--canvas-bg); touch-action: none; isolation: isolate; container-type: inline-size; }
+.canvas[data-mode="select"] { cursor: default; }
+.canvas[data-mode="draw"] { cursor: crosshair; }
+.canvas[data-mode="pan"], .canvas[data-mode="pan"] * { cursor: grab; }
+.canvas[data-mode="panning"], .canvas[data-mode="panning"] * { cursor: grabbing; }
+.scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; color: var(--fg); }
+
+/* Grid */
+.grid { pointer-events: none; }
+.grid-line { fill: none; stroke: var(--grid-line); stroke-width: 1; }
+.grid-dot { fill: var(--grid-dot); }
+.grid-origin { fill: none; stroke: var(--line-3); stroke-width: 1; opacity: 0.45; }
+
+/* Elements. TeX widths, held above one device pixel when zoomed out. */
+.hair, .el path[stroke-width="0.0141"], .el circle[stroke-width="0.0141"] { stroke-width: var(--hair); }
+.el .sym path[stroke-width="0.0281"] { stroke-width: var(--body); }
+.el .sym[data-heavy] path[stroke] { stroke-width: calc(var(--body) * var(--sym-scale)); }
+.el-hit { fill: transparent; stroke: none; pointer-events: all; }
+.el-hit-line { fill: none; stroke: transparent; stroke-width: 12px; vector-effect: non-scaling-stroke; pointer-events: stroke; stroke-linejoin: round; }
+.el > *:not(.el-hit):not(.el-hit-line):not(g) { pointer-events: none; }
+.el .sym { pointer-events: none; }
+.canvas[data-mode="select"] .el:hover .el-hit { fill: color-mix(in srgb, var(--fg) 5%, transparent); }
+.canvas[data-mode="select"] .el:hover .el-hit-line { stroke: color-mix(in srgb, var(--fg) 12%, transparent); stroke-width: 7px; }
+.junctions { pointer-events: none; }
+.drafts { opacity: 0.62; pointer-events: none; }
+.canvas[data-mode="draw"] .el { pointer-events: none; }
+.canvas[data-mode="draw"] .el * { pointer-events: none; }
+
+/* Labels: Computer Modern at TeX's 10 pt, scaled with the camera. */
+.labels { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; font: 400 18.3px/1.25 KaTeX_Main, "Times New Roman", serif; color: var(--fg); pointer-events: none; }
+.lbl { position: absolute; width: max-content; white-space: nowrap; pointer-events: auto; }
+.canvas[data-mode="draw"] .lbl, .canvas[data-mode^="pan"] .lbl { pointer-events: none; }
+.lbl-text { padding: 2px 4px; }
+.lbl-text[data-framed] { padding: 4px 8px; outline: 1px solid currentColor; outline-offset: -1px; }
+.lbl-text[data-size="xs"] { font-size: 12.8px; }
+.lbl-text[data-size="sm"] { font-size: 16.5px; }
+.lbl-text[data-size="lg"] { font-size: 22px; }
+.lbl-text[data-size="xl"] { font-size: 26.4px; }
+
+.inline-editor {
+  position: absolute; z-index: 5; transform: translate(-50%, -50%); height: 28px; padding: 0 8px; max-width: 420px;
+  background: var(--panel); border: 1px solid var(--paper); border-radius: var(--r-sm); outline: none; text-align: center;
+  font: 400 13px/1 var(--font-mono);
+}
+
+/* Overlay */
+.overlay { pointer-events: none; }
+.ov-box { fill: none; stroke: var(--fg-3); stroke-width: 1; stroke-dasharray: 3 3; }
+.ov-line { fill: none; stroke: color-mix(in srgb, var(--fg) 18%, transparent); stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; }
+.ov-host { fill: none; stroke: var(--ok); stroke-width: 2; }
+.ov-guide { stroke: var(--fg-3); stroke-width: 1; stroke-dasharray: 4 4; }
+.ov-wire { fill: none; stroke: var(--fg); stroke-width: 1.4; stroke-linejoin: round; }
+.ov-node { fill: var(--fg); }
+.ov-tangent { stroke: var(--fg-3); stroke-width: 1; stroke-dasharray: 3 3; }
+.ov-marquee { fill: color-mix(in srgb, var(--fg) 5%, transparent); stroke: var(--fg-2); stroke-width: 1; }
+.ov-snap circle { fill: none; stroke: var(--ok); stroke-width: 1.6; }
+.ov-snap .ov-snap-core { fill: var(--ok); stroke: none; }
+.ov-cross { fill: none; stroke: var(--fg); stroke-width: 1; pointer-events: none; }
+
+.handle { pointer-events: all; cursor: move; }
+.handle-hit { fill: transparent; }
+.handle-dot { fill: var(--canvas-bg); stroke: var(--fg); stroke-width: 1.4; transition: fill var(--fast); }
+.handle:hover .handle-dot { fill: var(--fg); }
+
+.pin-tag { position: absolute; top: 0; left: 0; z-index: 3; height: 18px; padding: 0 6px; display: grid; place-items: center; background: var(--panel); border: 1px solid var(--ok); border-radius: 9px; color: var(--ok); font: 400 11px/1 var(--font-mono); white-space: nowrap; pointer-events: none; }
+
+/* HUD */
+.hud { position: absolute; bottom: 10px; z-index: 4; display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 3px; background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r); }
+.hud-left { left: 10px; }
+.hud-right { right: 10px; }
+.hud .segmented { border: 0; background: none; padding: 0; }
+.hud .segmented button { font: 400 11px/1 var(--font-mono); padding: 0 6px; height: 22px; }
+.hud-coords { min-width: 128px; padding: 0 8px; white-space: pre; font: 400 11px/1 var(--font-mono); color: var(--fg-2); border-right: 1px solid var(--line-2); }
+.hud-coords[data-idle] { color: var(--line-3); }
+.hud-coords i { color: var(--fg-3); }
+@container (max-width: 580px) {
+  .hud-coords { display: none; }
+}
+.hud-zoom { min-width: 44px; height: 24px; border-radius: var(--r-sm); color: var(--fg-2); font: 400 11px/1 var(--font-mono); }
+.hud-zoom:hover { background: var(--raise); color: var(--fg); }
+.hud-issues { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: var(--r-sm); font: 400 11px/1 var(--font-mono); color: var(--warn); }
+.hud-issues[data-tone="err"] { color: var(--err); }
+.hud-issues:hover, .hud-issues[aria-expanded="true"] { background: var(--raise); }
+.issues { width: 300px; max-height: 280px; overflow-y: auto; }
+.issues button { display: grid; grid-template-columns: 14px 1fr; gap: 9px; width: 100%; padding: 7px 8px; border-radius: var(--r-sm); text-align: left; line-height: 1.35; }
+.issues button:hover { background: var(--raise-2); }
+.issues svg { margin-top: 2px; }
+
+.tool-hud { position: absolute; z-index: 4; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; height: 30px; padding: 0 12px; background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r); color: var(--fg-2); font-size: 12px; white-space: nowrap; }
+.tool-hud > .segmented:first-child { margin-left: -9px; border: 0; background: none; padding: 0; }
+.tool-hud .segmented button { height: 22px; }
+.hud-choice { height: 24px; margin-left: -8px; padding: 0 8px; border-radius: var(--r-sm); }
+.hud-choice b { display: inline-block; color: var(--fg); font-weight: 500; }
+.hud-choice:hover { background: var(--raise); }
+.hud-hint kbd { margin-right: 3px; color: var(--fg); }
+
+.empty-hint { position: absolute; left: 50%; top: 50%; transform: translate(-50%, 36px); color: var(--fg-3); pointer-events: none; }
+.empty-hint p { margin-bottom: 8px; color: var(--fg-2); font-weight: 500; }
+.empty-hint li { line-height: 1.9; }
+.empty-hint kbd { display: inline-block; min-width: 44px; color: var(--fg-2); }
