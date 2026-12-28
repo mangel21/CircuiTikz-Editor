@@ -12,6 +12,7 @@ Escribir coordenadas de CircuiTikZ a mano se vuelve lento en cuanto un circuito 
 
 ## Funcionalidades principales
 
+- **Del código al esquema.** Desde el panel de LaTeX puedes resaltar los elementos correspondientes en el dibujo. El análisis del trazado avisa si los componentes o los cables paralelos quedan demasiado juntos.
 - **146 símbolos auténticos de CircuiTikZ 1.8.2 (169 variantes americanas y europeas):** resistencias, condensadores, inductores, diodos, potencia, BJT/MOSFET/JFET/IGBT/HEMT, operacionales y bloques analógicos, puertas lógicas IEEE/IEC, biestables, multiplexores, interruptores, instrumentos, transformadores, líneas de transmisión, filtros y bloques RF, con coordenadas reales de pines extraídas de PGF.
 - **Edición rápida y sin fricción:**
   - Enrutado de cables sensible a la dirección de salida del pin (al salir de un operacional el cable sale recto, nunca en perpendicular forzada; pulsa `Espacio` para invertir el codo al vuelo).

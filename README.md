@@ -12,6 +12,7 @@ Writing CircuiTikZ coordinates by hand gets slow fast once a schematic has more 
 
 ## Highlights
 
+- **From code to canvas.** Use the LaTeX panel to highlight the corresponding elements in the diagram. The layout linter flags crowded components and parallel wires that run too close together.
 - **146 authentic CircuiTikZ 1.8.2 symbols (169 American + European variants):** resistors, capacitors, inductors, diodes, power semiconductors, BJT/MOSFET/JFET/IGBT/HEMT, op-amps & analog blocks, IEEE/IEC logic gates, flip-flops, muxes, switches, meters, transformers, transmission lines, filters, couplers, and RF blocks — with exact PGF anchor coordinates.
 - **Friction-free schematic editing:**
   - Pin-direction-aware orthogonal wiring (exiting an op-amp pin leaves straight out, never awkwardly perpendicular; press `Space` mid-wire to flip bend direction).
