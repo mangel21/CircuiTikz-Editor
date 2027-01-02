@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -16,6 +20,31 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+      - name: Build & typecheck @circuitikz-editor/core
+        run: npm -w @circuitikz-editor/core run build
+      - name: Typecheck web, test & build web/mcp in parallel
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+
+          npm -w @circuitikz-editor/web run typecheck > "$tmp/web-tc.log" 2>&1 & p1=$!
+          npm test > "$tmp/test.log" 2>&1 & p2=$!
+          npm -w @circuitikz-editor/web run build > "$tmp/web-build.log" 2>&1 & p3=$!
+          npm -w @circuitikz-editor/mcp run build > "$tmp/mcp-build.log" 2>&1 & p4=$!
+
+          rc=0
+          for pair in "$p1:web-typecheck:$tmp/web-tc.log" "$p2:test:$tmp/test.log" "$p3:web-build:$tmp/web-build.log" "$p4:mcp-build:$tmp/mcp-build.log"; do
+            IFS=: read -r pid label log <<< "$pair"
+            if wait "$pid"; then
+              echo "::group::$label (OK)"
+              cat "$log"
+              echo "::endgroup::"
+            else
+              echo "::error::$label failed"
+              cat "$log"
+              rc=1
+            fi
+          done
+          exit "$rc"
